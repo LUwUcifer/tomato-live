@@ -5,7 +5,8 @@ Order dispatch and live tracking: a Go modular monolith.
 ## Status
 - Working on Postgres and Redis: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, tracking (not yet run), `/docs`.
 - Returns 501: AI support.
-- Not built: job queue, pub/sub, batching, surge, rate limits, ETA in responses, simulator.
+- With a database, dispatch runs on an Asynq queue fed by the outbox.
+- Not built: pub/sub, batching, surge, rate limits, ETA in responses, simulator.
 - Without `DATABASE_URL` (as in `make run`), data is kept in memory and lost on restart.
 - Migrations run at startup.
 

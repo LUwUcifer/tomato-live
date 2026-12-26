@@ -14,7 +14,7 @@
 
 10. The order request body is our proposal, not part of the contract.
 11. Restaurant registration captures no location, and there is no menu endpoint.
-12. The design does not say when dispatch starts. It starts at ACCEPTED.
+12. Dispatch starts at READY, as the brief says.
 
 13. Ready orders with no rider assume a 5 minute wait in the ETA.
 
@@ -24,7 +24,9 @@
 17. Queries use pgx directly; sqlc output is not generated.
 18. Online status comes from Redis; the riders.online column is unused.
 19. If Redis loses its data, assigned riders are treated as offline.
-20. Outbox rows are written but not yet relayed. The one-second ticker still dispatches.
+20. The one-second ticker is used only without a database.
+21. In rush hour a rider with a free slot and nothing picked up may take a second order. The batching limits (500 m, 10 minutes) are not applied yet.
+22. A rider holds at most one pending offer.
 
 ## From the design's "to confirm" list
 - READY ends the restaurant cancellation window.
