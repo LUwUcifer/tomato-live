@@ -18,6 +18,14 @@
 
 13. Ready orders with no rider assume a 5 minute wait in the ETA.
 
+14. A rider or restaurant has the same ID as its user.
+15. Menu item IDs are unique per restaurant, not globally.
+16. Promised time is set at creation: 15 minutes prep plus straight-line fallback travel.
+17. Queries use pgx directly; sqlc output is not generated.
+18. Online status comes from Redis; the riders.online column is unused.
+19. If Redis loses its data, assigned riders are treated as offline.
+20. Outbox rows are written but not yet relayed. The one-second ticker still dispatches.
+
 ## From the design's "to confirm" list
 - READY ends the restaurant cancellation window.
 - Idle riders beat batching outside rush hour.

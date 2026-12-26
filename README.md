@@ -3,10 +3,11 @@
 Order dispatch and live tracking: a Go modular monolith.
 
 ## Status
-- Working in memory: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, tracking (not yet run), `/docs`.
+- Working on Postgres and Redis: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, tracking (not yet run), `/docs`.
 - Returns 501: AI support.
-- Not built: Postgres and Redis wiring, batching, surge, rate limits, ETA in responses, simulator.
-- Data is lost on restart.
+- Not built: job queue, pub/sub, batching, surge, rate limits, ETA in responses, simulator.
+- Without `DATABASE_URL` (as in `make run`), data is kept in memory and lost on restart.
+- Migrations run at startup.
 
 ## Order request
     POST /api/orders   (header Idempotency-Key)
@@ -30,6 +31,12 @@ First run `go mod tidy` once to download libraries and create go.sum.
     make test
     make run
 For Docker: copy .env.example to .env, fill it in, run scripts/prepare-osrm.sh, then make up.
+
+If you started Compose before migrations moved into the app, reset the old database once with `docker compose down -v` (this deletes its data).
+
+Store tests need real servers and **wipe them**:
+
+    TEST_DATABASE_URL=postgres://... TEST_REDIS_ADDR=localhost:6379 go test ./internal/pgstore/
 
 ## Build order
 1. Auth, test hooks, first deployment
