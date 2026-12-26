@@ -9,6 +9,9 @@
 6. The contract does not give ID types or the money unit. IDs are JSON strings; total and amount are integers in the same unit.
 7. Webhook status codes are our choice: 401 bad signature or timestamp, 400 bad event or amount, 404 unknown order, 200 duplicate.
 
+8. time_updated is a response field set by the server, not a request field.
+9. Tokens last 24 h and cannot be revoked. Login is not rate limited yet.
+
 ## From the design's "to confirm" list
 - READY ends the restaurant cancellation window.
 - Idle riders beat batching outside rush hour.

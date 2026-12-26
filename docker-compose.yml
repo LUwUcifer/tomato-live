@@ -12,7 +12,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/migrations/0001_init.up.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./db/migrations/0001_init.up.sql:/docker-entrypoint-initdb.d/01.sql:ro
+      - ./db/migrations/0002_time_updated.up.sql:/docker-entrypoint-initdb.d/02.sql:ro
     restart: unless-stopped
   redis:
     image: redis:7

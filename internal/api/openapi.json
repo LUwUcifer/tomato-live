@@ -34,8 +34,36 @@
    "post": {
     "summary": "Change status",
     "responses": {
-     "501": {
-      "description": "Not implemented yet"
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string"
+          },
+          "total": {
+           "type": "integer"
+          },
+          "time_updated": {
+           "type": "string",
+           "format": "date-time"
+          }
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden"
+     },
+     "409": {
+      "description": "Conflict"
      }
     },
     "parameters": [
@@ -52,7 +80,29 @@
      {
       "bearer": []
      }
-    ]
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "enum": [
+           "ACCEPTED",
+           "READY",
+           "PICKED_UP",
+           "DELIVERED",
+           "CANCELLED"
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
    }
   },
   "/api/orders/{id}": {
@@ -74,6 +124,10 @@
           },
           "total": {
            "type": "integer"
+          },
+          "time_updated": {
+           "type": "string",
+           "format": "date-time"
           }
          }
         }
@@ -376,6 +430,115 @@
         }
        }
       }
+     }
+    }
+   }
+  },
+  "/api/auth/register": {
+   "post": {
+    "summary": "Register",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string",
+          "enum": [
+           "customer",
+           "restaurant",
+           "rider"
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "token": {
+           "type": "string"
+          },
+          "user": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/login": {
+   "post": {
+    "summary": "Log in",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "token": {
+           "type": "string"
+          },
+          "user": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/me": {
+   "get": {
+    "summary": "Current user",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
      }
     }
    }

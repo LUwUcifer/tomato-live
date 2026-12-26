@@ -31,6 +31,7 @@ const (
 	Customer   Actor = "customer"
 	Restaurant Actor = "restaurant"
 	Admin      Actor = "admin"
+	Rider      Actor = "rider" // cannot cancel
 )
 
 // CanCancel applies to people. System timeouts live in package jobs.

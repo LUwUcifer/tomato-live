@@ -1,7 +1,7 @@
 version: "2"
 sql:
   - engine: postgresql
-    schema: db/migrations/0001_init.up.sql
+    schema: db/migrations
     queries: db/queries
     gen:
       go: {package: store, out: internal/store, sql_package: pgx/v5}

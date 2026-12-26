@@ -4,9 +4,20 @@ Order dispatch and live tracking: a Go modular monolith.
 
 ## Status
 - Working against a temporary in-memory store: `POST /api/eval/actors`, `GET /api/riders/:id/offers`, `GET /api/orders/:id`, `POST /api/payments/webhook`, `/docs`.
-- Returns 501: order creation, status changes, location pings, offer accept, tracking, auth and support.
+- Auth: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`. Status changes: `POST /api/orders/:id/status`.
+- Returns 501: order creation, location pings, offer accept, tracking and support.
 - Nothing creates orders or offers yet, so the running server has none. Data is lost on restart.
 - `/openapi.json` is hand-written until Huma is added.
+
+## Roles
+| Role | Status changes on their own orders |
+| --- | --- |
+| customer | CANCELLED, within the window |
+| restaurant | ACCEPTED (paid orders), READY, CANCELLED within the window |
+| rider | PICKED_UP, DELIVERED (assigned orders) |
+| admin | CANCELLED any order before pickup |
+
+`time_updated` is set by the server on each status change.
 
 ## Run
     make test

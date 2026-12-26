@@ -20,20 +20,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func (s server) getOrder(w http.ResponseWriter, r *http.Request) {
-	c, ok := s.claims(w, r)
-	if !ok {
-		return
-	}
 	o, found := s.store.Order(r.PathValue("id"))
 	if !found {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "order not found", nil)
 		return
 	}
-	party := c.Role == "admin" ||
-		(c.Role == "customer" && c.Subject == o.CustomerID) ||
-		(c.Role == "restaurant" && c.Subject == o.RestaurantID) ||
-		(c.Role == "rider" && c.Subject == o.RiderID)
-	if !party {
+	if !party(claims(r), o) {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not a party to this order", nil)
 		return
 	}
@@ -41,11 +33,8 @@ func (s server) getOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s server) listOffers(w http.ResponseWriter, r *http.Request) {
-	c, ok := s.claims(w, r)
-	if !ok {
-		return
-	}
-	if c.Role != "rider" || c.Subject != r.PathValue("id") {
+	c := claims(r)
+	if c.Subject != r.PathValue("id") {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not your offers", nil)
 		return
 	}

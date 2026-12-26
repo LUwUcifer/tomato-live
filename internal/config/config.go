@@ -7,6 +7,7 @@ type Config struct {
 	Addr, DatabaseURL, RedisAddr, OSRMURL string
 	JWTSecret, WebhookSecret              string
 	AnthropicAPIKey, AnthropicModel       string
+	AdminEmail, AdminPassword             string
 	EvalHooks                             bool
 }
 
@@ -27,6 +28,8 @@ func Load() Config {
 		WebhookSecret:   env("WEBHOOK_SECRET", ""),
 		AnthropicAPIKey: env("ANTHROPIC_API_KEY", ""),
 		AnthropicModel:  env("ANTHROPIC_MODEL", ""),
+		AdminEmail:      env("ADMIN_EMAIL", ""),
+		AdminPassword:   env("ADMIN_PASSWORD", ""),
 		EvalHooks:       env("ENABLE_EVAL_HOOKS", "false") == "true",
 	}
 }

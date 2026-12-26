@@ -4,8 +4,10 @@ package memstore
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"tomatolive/internal/order"
 )
@@ -20,6 +22,8 @@ type Actor struct {
 	Role     string
 	Lat, Lng float64
 	Capacity int
+
+	Email, PasswordHash string
 }
 
 // Order marshals to the order JSON; private parties are not exposed.
@@ -27,12 +31,15 @@ type Order struct {
 	ID     string       `json:"id"`
 	Status order.Status `json:"status"`
 	Total  int64        `json:"total"`
+	// TimeUpdated is the last status change.
+	TimeUpdated time.Time `json:"time_updated,omitzero"`
 
-	CustomerID   string `json:"-"`
-	RestaurantID string `json:"-"`
-	RiderID      string `json:"-"`
-	Paid         bool   `json:"-"`
-	RefundNeeded bool   `json:"-"`
+	CustomerID   string    `json:"-"`
+	RestaurantID string    `json:"-"`
+	RiderID      string    `json:"-"`
+	Paid         bool      `json:"-"`
+	RefundNeeded bool      `json:"-"`
+	AcceptedAt   time.Time `json:"-"`
 }
 
 type Offer struct {
@@ -61,6 +68,51 @@ func (s *Store) AddActor(a Actor) Actor {
 	a.ID = strconv.Itoa(s.next)
 	s.actors[a.ID] = a
 	return a
+}
+
+// AddUser returns false if the email is taken.
+func (s *Store) AddUser(a Actor) (Actor, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, u := range s.actors {
+		if u.Email == a.Email {
+			return Actor{}, false
+		}
+	}
+	s.next++
+	a.ID = strconv.Itoa(s.next)
+	s.actors[a.ID] = a
+	return a, true
+}
+
+func (s *Store) UserByEmail(email string) (Actor, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, u := range s.actors {
+		if email != "" && u.Email == email {
+			return u, true
+		}
+	}
+	return Actor{}, false
+}
+
+// UpdateOrder applies fn atomically and saves only if it returns nil.
+// Cancelling also closes the order's pending offers.
+func (s *Store) UpdateOrder(id string, fn func(*Order) error) (Order, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.orders[id]
+	if !ok {
+		return Order{}, ErrNotFound
+	}
+	if err := fn(&o); err != nil {
+		return Order{}, err
+	}
+	s.orders[id] = o
+	if o.Status == order.Cancelled {
+		s.offers = slices.DeleteFunc(s.offers, func(f Offer) bool { return f.OrderID == id })
+	}
+	return o, nil
 }
 
 func (s *Store) PutOrder(o Order) {
