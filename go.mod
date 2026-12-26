@@ -4,6 +4,7 @@ go 1.24
 
 require (
 	github.com/coder/websocket v1.8.15
+	github.com/hibiken/asynq v0.25.1
 	github.com/jackc/pgx/v5 v5.7.5
 	github.com/redis/go-redis/v9 v9.7.3
 )

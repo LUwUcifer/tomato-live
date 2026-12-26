@@ -12,12 +12,9 @@ import (
 	"tomatolive/internal/order"
 )
 
-// searchKM matches the widest dispatch radius.
-const searchKM = 8
-
 // Waiting returns orders that need an offer, oldest first.
 func (s *Store) Waiting(ctx context.Context, now time.Time) ([]model.Order, error) {
-	rows, err := s.db.Query(ctx, selectOrder+` o WHERE rider_id IS NULL AND status IN ('ACCEPTED','READY')
+	rows, err := s.db.Query(ctx, selectOrder+` o WHERE rider_id IS NULL AND status = 'READY'
 		AND NOT EXISTS (SELECT 1 FROM offers f
 			WHERE f.order_id = o.id AND f.status = 'PENDING' AND f.expires_at > $1)
 		ORDER BY placed_at, id`, now)
@@ -27,30 +24,30 @@ func (s *Store) Waiting(ctx context.Context, now time.Time) ([]model.Order, erro
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (model.Order, error) { return scanOrder(r) })
 }
 
-// FreeRiders returns online riders near the restaurant who hold nothing
-// and have not let this order's offer expire.
-func (s *Store) FreeRiders(ctx context.Context, orderID string, now time.Time) ([]model.Actor, error) {
+// Riders surveys online riders around the order's restaurant.
+func (s *Store) Riders(ctx context.Context, orderID string, now time.Time) (model.Area, error) {
+	var area model.Area
 	n, ok := parseID(orderID)
 	if !ok {
-		return nil, nil
+		return area, nil
 	}
 	var lat, lng float64
 	err := s.db.QueryRow(ctx, `SELECT r.lat, r.lng FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
 		WHERE o.id = $1`, n).Scan(&lat, &lng)
 	if noRows(err) {
-		return nil, nil
+		return area, nil
 	}
 	if err != nil {
-		return nil, err
+		return area, err
 	}
 	near, err := s.rdb.GeoSearchLocation(ctx, geoKey, &redis.GeoSearchLocationQuery{
 		GeoSearchQuery: redis.GeoSearchQuery{
-			Latitude: lat, Longitude: lng, Radius: searchKM, RadiusUnit: "km", Sort: "ASC",
+			Latitude: lat, Longitude: lng, Radius: model.RushRadiusKM, RadiusUnit: "km", Sort: "ASC",
 		},
-		WithCoord: true,
+		WithCoord: true, WithDist: true,
 	}).Result()
 	if err != nil || len(near) == 0 {
-		return nil, err
+		return area, err
 	}
 	names := make([]string, len(near))
 	for i, g := range near {
@@ -58,45 +55,77 @@ func (s *Store) FreeRiders(ctx context.Context, orderID string, now time.Time) (
 	}
 	seen, err := s.rdb.ZMScore(ctx, seenKey, names...).Result()
 	if err != nil {
-		return nil, err
+		return area, err
 	}
-	var (
-		ids    []int64
-		online []model.Actor
-	)
+	var ids []int64
 	for i, g := range near {
-		a := model.Actor{ID: g.Name, Role: "rider", Lat: g.Latitude, Lng: g.Longitude,
-			LastPing: time.UnixMilli(int64(seen[i]))}
-		if id, ok := parseID(g.Name); ok && a.Online(now) {
-			ids, online = append(ids, id), append(online, a)
+		if id, ok := parseID(g.Name); ok && (model.Actor{LastPing: time.UnixMilli(int64(seen[i]))}).Online(now) {
+			ids = append(ids, id)
 		}
 	}
-	rows, err := s.db.Query(ctx, `SELECT id, capacity FROM riders d WHERE id = ANY($1) AND reserved_slots = 0
-		AND NOT EXISTS (SELECT 1 FROM offers f
-			WHERE f.order_id = $2 AND f.rider_id = d.id
-			AND (f.status = 'EXPIRED' OR (f.status = 'PENDING' AND f.expires_at <= $3)))`, ids, n, now)
-	if err != nil {
-		return nil, err
+
+	type load struct {
+		capacity, reserved, active int
+		eligible                   bool
 	}
-	capacity := map[string]int{}
+	rows, err := s.db.Query(ctx, `SELECT d.id, d.capacity, d.reserved_slots,
+			(SELECT count(*) FROM orders o WHERE o.rider_id = d.id
+				AND o.status NOT IN ('DELIVERED','CANCELLED')),
+			d.reserved_slots < d.capacity
+			AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.rider_id = d.id AND o.status = 'PICKED_UP')
+			AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.rider_id = d.id AND f.status = 'PENDING')
+			AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = $2 AND f.rider_id = d.id
+				AND f.status = 'EXPIRED')
+		FROM riders d WHERE d.id = ANY($1)`, ids, n)
+	if err != nil {
+		return area, err
+	}
+	loads := map[string]load{}
 	var (
 		id int64
-		c  int
+		l  load
 	)
-	if _, err := pgx.ForEachRow(rows, []any{&id, &c}, func() error {
-		capacity[str(id)] = c
+	if _, err := pgx.ForEachRow(rows, []any{&id, &l.capacity, &l.reserved, &l.active, &l.eligible}, func() error {
+		loads[str(id)] = l
 		return nil
 	}); err != nil {
-		return nil, err
+		return area, err
 	}
-	var out []model.Actor
-	for _, a := range online {
-		if c, ok := capacity[a.ID]; ok {
-			a.Capacity = c
-			out = append(out, a)
+	for i, g := range near {
+		l, ok := loads[g.Name]
+		if !ok {
+			continue
+		}
+		area.Online++
+		if l.active > 0 {
+			area.Busy++
+		}
+		if l.eligible && g.Dist <= model.SearchKM {
+			area.Riders = append(area.Riders, model.Candidate{
+				Actor: model.Actor{ID: g.Name, Role: "rider", Lat: g.Latitude, Lng: g.Longitude,
+					Capacity: l.capacity, LastPing: time.UnixMilli(int64(seen[i]))},
+				Active: l.active, Reserved: l.reserved,
+			})
 		}
 	}
-	return out, nil
+	return area, nil
+}
+
+// Expire ends the order's overdue offer and frees the slot.
+func (s *Store) Expire(ctx context.Context, orderID string, now time.Time) error {
+	n, ok := parseID(orderID)
+	if !ok {
+		return nil
+	}
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if _, err := lockOrder(ctx, tx, n); err != nil {
+			if errors.Is(err, model.ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		return expire(ctx, tx, n, now)
+	})
 }
 
 // expire ends the order's overdue offer. The order row must be locked.
@@ -115,7 +144,7 @@ func expire(ctx context.Context, tx pgx.Tx, orderID int64, now time.Time) error 
 }
 
 // Reserve rechecks under row locks, takes a slot and creates the offer.
-func (s *Store) Reserve(ctx context.Context, orderID, riderID string, now time.Time, ttl time.Duration) (bool, error) {
+func (s *Store) Reserve(ctx context.Context, orderID, riderID string, allowBusy bool, now time.Time, ttl time.Duration) (bool, error) {
 	oid, ok1 := parseID(orderID)
 	rid, ok2 := parseID(riderID)
 	if !ok1 || !ok2 {
@@ -127,7 +156,7 @@ func (s *Store) Reserve(ctx context.Context, orderID, riderID string, now time.T
 		if err != nil {
 			return err
 		}
-		if o.RiderID != "" || (o.Status != order.Accepted && o.Status != order.Ready) {
+		if o.RiderID != "" || o.Status != order.Ready {
 			return nil
 		}
 		if err := expire(ctx, tx, oid, now); err != nil {
@@ -138,19 +167,27 @@ func (s *Store) Reserve(ctx context.Context, orderID, riderID string, now time.T
 			WHERE order_id = $1 AND status = 'PENDING')`, oid).Scan(&pending); err != nil || pending {
 			return err
 		}
-		// One order per rider until batching is built. The row lock makes
-		// a competing reservation wait and then see the new count.
+		// Lock the rider first: the checks below then see any offer a
+		// competing transaction has just committed.
+		if _, err := tx.Exec(ctx, `SELECT id FROM riders WHERE id = $1 FOR UPDATE`, rid); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE riders SET reserved_slots = reserved_slots + 1
-			WHERE id = $1 AND reserved_slots = 0`, rid)
+			WHERE id = $1 AND reserved_slots < capacity AND (reserved_slots = 0 OR $2::boolean)
+			AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.rider_id = $1 AND f.status = 'PENDING')
+			AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.rider_id = $1 AND o.status = 'PICKED_UP')`,
+			rid, allowBusy)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
+		expires := now.Add(ttl)
 		if _, err := tx.Exec(ctx, `INSERT INTO offers (order_id, rider_id, expires_at) VALUES ($1, $2, $3)`,
-			oid, rid, now.Add(ttl)); err != nil {
+			oid, rid, expires); err != nil {
 			return err
 		}
 		made = true
-		return emit(ctx, tx, "offer.created", map[string]string{"order_id": orderID, "rider_id": riderID})
+		return emit(ctx, tx, "offer.created", map[string]string{
+			"order_id": orderID, "rider_id": riderID, "expires_at": expires.Format(time.RFC3339Nano)})
 	})
 	return made && err == nil, err
 }
@@ -191,7 +228,7 @@ func (s *Store) Accept(ctx context.Context, offerID, riderID string, now time.Ti
 			return nil
 		}
 		if status != model.OfferPending || !now.Before(expires) || o.RiderID != "" ||
-			(o.Status != order.Accepted && o.Status != order.Ready) {
+			o.Status != order.Ready {
 			return model.ErrOffer
 		}
 		o.RiderID = riderID

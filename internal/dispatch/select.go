@@ -30,11 +30,12 @@ func RushHour(online, busy int) bool {
 }
 
 // Choose expects online riders who have not let this offer expire.
+// In rush hour any rider with a free slot qualifies, batchable first.
 func Choose(cs []Candidate, rush bool) (Candidate, bool) {
 	var free []Candidate
 	for _, c := range cs {
-		// A busy rider qualifies only if the new order can be batched.
-		if c.Reserved < c.Capacity && (c.Active == 0 || c.Compatible) {
+		// Outside rush hour a busy rider needs a batchable order.
+		if c.Reserved < c.Capacity && (rush || c.Active == 0 || c.Compatible) {
 			free = append(free, c)
 		}
 	}
@@ -44,7 +45,7 @@ func Choose(cs []Candidate, rush bool) (Candidate, bool) {
 	// Rush: compatible batch first. Otherwise: idle first. Then quickest.
 	preferred := func(c Candidate) bool {
 		if rush {
-			return c.Active > 0
+			return c.Active > 0 && c.Compatible
 		}
 		return c.Active == 0
 	}

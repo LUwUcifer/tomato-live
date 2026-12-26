@@ -1,9 +1,120 @@
-// Package jobs runs the outbox relay, Asynq handlers and sweeps.
-//
-// TODO:
-//   - relay outbox rows to the queue; handlers must be idempotent
-//   - 30 s offer expiry; recover READY orders with no offer
-//   - cancel paid, unaccepted orders after 2 min
-//   - cancel READY orders with no rider after 10 min
-//   - during surge, serve oldest waiting orders first
+// Package jobs moves outbox events onto an Asynq queue and runs the
+// dispatch worker and periodic sweep.
 package jobs
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/hibiken/asynq"
+
+	"tomatolive/internal/dispatch"
+	"tomatolive/internal/model"
+)
+
+const (
+	taskDispatch = "dispatch:order" // payload: order ID
+	relayEvery   = 200 * time.Millisecond
+	sweepEvery   = 5 * time.Second
+	batch        = 100
+)
+
+type Outbox interface {
+	Relay(ctx context.Context, limit int, publish func(model.Event) error) (int, error)
+}
+
+// Start runs the worker, relay and sweep until stop is called.
+func Start(redisAddr string, outbox Outbox, engine dispatch.Engine) (stop func(), err error) {
+	opt := asynq.RedisClientOpt{Addr: redisAddr}
+	client := asynq.NewClient(opt)
+	server := asynq.NewServer(opt, asynq.Config{
+		Concurrency:              10,
+		DelayedTaskCheckInterval: time.Second,
+		LogLevel:                 asynq.WarnLevel,
+	})
+	mux := asynq.NewServeMux()
+	mux.HandleFunc(taskDispatch, func(ctx context.Context, t *asynq.Task) error {
+		// Failures are logged, not retried: the sweep queues the order again.
+		if err := engine.Dispatch(ctx, string(t.Payload()), time.Now()); err != nil {
+			log.Printf("dispatch: order %s: %v", t.Payload(), err)
+		}
+		return nil
+	})
+	if err := server.Start(mux); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+
+	enqueue := func(orderID string, opts ...asynq.Option) error {
+		opts = append(opts, asynq.MaxRetry(0))
+		_, err := client.Enqueue(asynq.NewTask(taskDispatch, []byte(orderID)), opts...)
+		if errors.Is(err, asynq.ErrTaskIDConflict) {
+			return nil // already queued
+		}
+		return err
+	}
+	publish := func(e model.Event) error {
+		switch e.Kind {
+		case "order.READY", "rider.offline":
+			return enqueue(e.OrderID)
+		case "offer.created":
+			// The queue keeps whole seconds, so allow one extra.
+			return enqueue(e.OrderID, asynq.ProcessAt(e.ExpiresAt.Add(time.Second)))
+		}
+		return nil // no job for this event yet
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{}, 2)
+	every := func(d time.Duration, fn func()) {
+		t := time.NewTicker(d)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				done <- struct{}{}
+				return
+			case <-t.C:
+				fn()
+			}
+		}
+	}
+	go every(relayEvery, func() {
+		// Drain a burst without waiting for the next tick.
+		for ctx.Err() == nil {
+			n, err := outbox.Relay(ctx, batch, publish)
+			if err != nil && ctx.Err() == nil {
+				log.Printf("relay: %v", err)
+			}
+			if err != nil || n < batch {
+				return
+			}
+		}
+	})
+	go every(sweepEvery, func() {
+		now := time.Now()
+		if err := engine.Store.Sweep(ctx, now); err != nil {
+			log.Printf("sweep: %v", err)
+		}
+		// Recover READY orders that have no offer, oldest first.
+		waiting, err := engine.Store.Waiting(ctx, now)
+		if err != nil {
+			log.Printf("sweep: %v", err)
+		}
+		for _, o := range waiting {
+			if err := enqueue(o.ID, asynq.TaskID("sweep:"+o.ID)); err != nil {
+				log.Printf("sweep: order %s: %v", o.ID, err)
+			}
+		}
+	})
+
+	return func() {
+		cancel()
+		<-done
+		<-done
+		server.Shutdown()
+		_ = client.Close()
+	}, nil
+}

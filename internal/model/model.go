@@ -81,6 +81,34 @@ type Alert struct {
 	At      time.Time `json:"at"`
 }
 
+// Event is an outbox row.
+type Event struct {
+	Kind      string
+	OrderID   string    `json:"order_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Candidate is an online rider who may be offered an order.
+type Candidate struct {
+	Actor
+	Active   int // accepted, undelivered orders
+	Reserved int // reserved slots
+}
+
+// Area describes the riders around a restaurant.
+type Area struct {
+	// Riders have a free slot, no pending offer, nothing picked up and
+	// have not let this order's offer expire. Nearest first.
+	Riders []Candidate
+	// Online and Busy count all riders within RushRadiusKM.
+	Online, Busy int
+}
+
+const (
+	SearchKM     = 8  // widest dispatch radius
+	RushRadiusKM = 10 // rush hour is measured over this radius
+)
+
 // Store is everything the API, dispatcher and tracker need.
 type Store interface {
 	AddActor(ctx context.Context, a Actor) (Actor, error)
@@ -99,9 +127,15 @@ type Store interface {
 	// Pay marks the order paid. A repeated event ID changes nothing.
 	Pay(ctx context.Context, eventID, orderID string, amount int64) error
 
+	// Waiting returns READY orders that need an offer, oldest first.
 	Waiting(ctx context.Context, now time.Time) ([]Order, error)
-	FreeRiders(ctx context.Context, orderID string, now time.Time) ([]Actor, error)
-	Reserve(ctx context.Context, orderID, riderID string, now time.Time, ttl time.Duration) (bool, error)
+	// Riders surveys the area around the order's restaurant.
+	Riders(ctx context.Context, orderID string, now time.Time) (Area, error)
+	// Reserve takes a slot and creates an offer. A rider who already
+	// has an order qualifies only if allowBusy is true.
+	Reserve(ctx context.Context, orderID, riderID string, allowBusy bool, now time.Time, ttl time.Duration) (bool, error)
+	// Expire ends the order's overdue offer, if any.
+	Expire(ctx context.Context, orderID string, now time.Time) error
 	Accept(ctx context.Context, offerID, riderID string, now time.Time) (Order, error)
 	Offers(ctx context.Context, riderID string) ([]Offer, error)
 

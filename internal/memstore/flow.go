@@ -1,6 +1,7 @@
 package memstore
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	"tomatolive/internal/model"
 	"tomatolive/internal/order"
+	"tomatolive/internal/routing"
 )
 
 const (
@@ -89,7 +91,7 @@ func (s *Store) held(riderID string, now time.Time) int {
 }
 
 func (s *Store) needsOffer(o Order, now time.Time) bool {
-	if o.RiderID != "" || (o.Status != order.Accepted && o.Status != order.Ready) {
+	if o.RiderID != "" || o.Status != order.Ready {
 		return false
 	}
 	return !slices.ContainsFunc(s.offers, func(f Offer) bool {
@@ -111,34 +113,74 @@ func (s *Store) Waiting(_ context.Context, now time.Time) ([]Order, error) {
 	return out, nil
 }
 
-// FreeRiders returns online riders holding nothing who have not let this
-// order's offer expire. One order per rider until batching is built.
-func (s *Store) FreeRiders(_ context.Context, orderID string, now time.Time) ([]Actor, error) {
+// load counts a rider's slots, live orders and picked-up orders, and
+// whether an offer is pending. Call with the lock.
+func (s *Store) load(riderID string, now time.Time) (active, picked int, pending bool) {
+	for _, o := range s.orders {
+		if o.RiderID == riderID && o.Status != order.Delivered && o.Status != order.Cancelled {
+			active++
+			if o.Status == order.PickedUp {
+				picked++
+			}
+		}
+	}
+	pending = slices.ContainsFunc(s.offers, func(f Offer) bool {
+		return f.RiderID == riderID && f.Status == OfferPending && now.Before(f.Expires)
+	})
+	return active, picked, pending
+}
+
+func (s *Store) Riders(_ context.Context, orderID string, now time.Time) (model.Area, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []Actor
+	var area model.Area
+	rest := s.actors[s.orders[orderID].RestaurantID]
+	at := routing.Point{Lat: rest.Lat, Lng: rest.Lng}
+	km := func(a Actor) float64 { return routing.DistanceKM(routing.Point{Lat: a.Lat, Lng: a.Lng}, at) }
 	for _, a := range s.actors {
+		if a.Role != "rider" || !a.Online(now) || km(a) > model.RushRadiusKM {
+			continue
+		}
+		active, picked, pending := s.load(a.ID, now)
+		area.Online++
+		if active > 0 {
+			area.Busy++
+		}
 		missed := slices.ContainsFunc(s.offers, func(f Offer) bool {
 			return f.OrderID == orderID && f.RiderID == a.ID
 		})
-		if a.Role == "rider" && a.Online(now) && !missed && s.held(a.ID, now) == 0 {
-			out = append(out, a)
+		if !missed && !pending && picked == 0 && active < a.Capacity && km(a) <= model.SearchKM {
+			area.Riders = append(area.Riders, model.Candidate{Actor: a, Active: active, Reserved: active})
 		}
 	}
-	return out, nil
+	slices.SortFunc(area.Riders, func(a, b model.Candidate) int { return cmp.Compare(km(a.Actor), km(b.Actor)) })
+	return area, nil
 }
 
 // Reserve rechecks under the lock and creates the offer.
-func (s *Store) Reserve(_ context.Context, orderID, riderID string, now time.Time, ttl time.Duration) (bool, error) {
+func (s *Store) Reserve(_ context.Context, orderID, riderID string, allowBusy bool, now time.Time, ttl time.Duration) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.needsOffer(s.orders[orderID], now) || s.held(riderID, now) != 0 {
+	active, picked, pending := s.load(riderID, now)
+	if !s.needsOffer(s.orders[orderID], now) || pending || picked > 0 ||
+		active >= s.actors[riderID].Capacity || (active > 0 && !allowBusy) {
 		return false, nil
 	}
 	s.next++
 	s.offers = append(s.offers, Offer{ID: strconv.Itoa(s.next), OrderID: orderID,
 		RiderID: riderID, Status: OfferPending, Expires: now.Add(ttl)})
 	return true, nil
+}
+
+func (s *Store) Expire(_ context.Context, orderID string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, f := range s.offers {
+		if f.OrderID == orderID && f.Status == OfferPending && !now.Before(f.Expires) {
+			s.offers[i].Status = OfferExpired
+		}
+	}
+	return nil
 }
 
 // Accept assigns the order. A repeat by the winner succeeds again.
@@ -155,7 +197,7 @@ func (s *Store) Accept(_ context.Context, offerID, riderID string, now time.Time
 		return o, nil
 	}
 	if f.Status != OfferPending || !now.Before(f.Expires) || o.RiderID != "" ||
-		(o.Status != order.Accepted && o.Status != order.Ready) {
+		o.Status != order.Ready {
 		return Order{}, ErrOffer
 	}
 	o.RiderID = riderID

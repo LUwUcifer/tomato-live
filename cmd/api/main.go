@@ -12,6 +12,7 @@ import (
 	"tomatolive/internal/auth"
 	"tomatolive/internal/config"
 	"tomatolive/internal/dispatch"
+	"tomatolive/internal/jobs"
 	"tomatolive/internal/memstore"
 	"tomatolive/internal/model"
 	"tomatolive/internal/pgstore"
@@ -25,6 +26,7 @@ func main() {
 	}
 	ctx := context.Background()
 	var store model.Store
+	var outbox jobs.Outbox // nil without a database
 	if cfg.DatabaseURL == "" {
 		log.Print("WARNING: DATABASE_URL is not set; data is kept in memory and lost on restart")
 		store = memstore.New()
@@ -34,7 +36,7 @@ func main() {
 			log.Fatal(err)
 		}
 		defer db.Close()
-		store = db
+		store, outbox = db, db
 	}
 	if cfg.AdminEmail != "" && cfg.AdminPassword != "" {
 		// An existing admin is left unchanged.
@@ -48,11 +50,19 @@ func main() {
 	engine := dispatch.Engine{Store: store, Router: routing.OSRM{
 		BaseURL: cfg.OSRMURL, Client: http.DefaultClient, TrafficFactor: 1,
 	}}
-	go func() {
-		for now := range time.Tick(time.Second) {
-			engine.Tick(ctx, now)
+	if outbox != nil {
+		stop, err := jobs.Start(cfg.RedisAddr, outbox, engine)
+		if err != nil {
+			log.Fatalf("jobs: %v", err)
 		}
-	}()
+		defer stop()
+	} else {
+		go func() {
+			for now := range time.Tick(time.Second) {
+				engine.Tick(ctx, now)
+			}
+		}()
+	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           api.Router(cfg, store),

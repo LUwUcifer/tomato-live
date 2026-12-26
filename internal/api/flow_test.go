@@ -63,6 +63,7 @@ func TestOrderFlow(t *testing.T) {
 		}
 	}
 	status(res, "ACCEPTED")
+	status(res, "READY")
 
 	for _, r := range a.Riders {
 		if c, b := call(h, "POST", "/api/riders/"+r.ID+"/location", `{"lat":28.55,"lng":77.55}`, "Authorization", "Bearer "+r.Token); c != 204 {
@@ -97,7 +98,6 @@ func TestOrderFlow(t *testing.T) {
 			t.Fatal(c, b)
 		}
 	}
-	status(res, "READY")
 	status(token, "PICKED_UP")
 	status(token, "DELIVERED")
 	if _, b := call(h, "GET", "/api/orders/"+o.ID, "", "Authorization", cus); !strings.Contains(b, "DELIVERED") {
@@ -111,7 +111,7 @@ func TestLateAcceptAndTimeout(t *testing.T) {
 	now := time.Now()
 	store.PutOrder(memstore.Order{ID: "o1", Status: "READY", WaitSince: now})
 	store.Ping(context.Background(), rider.ID, 0, 0, now)
-	store.Reserve(context.Background(), "o1", rider.ID, now, 30*time.Second)
+	store.Reserve(context.Background(), "o1", rider.ID, false, now, 30*time.Second)
 	offers, _ := store.Offers(context.Background(), rider.ID)
 	id := offers[0].ID
 	if _, err := store.Accept(context.Background(), id, rider.ID, now.Add(31*time.Second)); err != memstore.ErrOffer {

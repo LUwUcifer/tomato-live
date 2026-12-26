@@ -141,7 +141,7 @@ func TestOneOfferPerOrderAndRider(t *testing.T) {
 	for i := range riders {
 		riders[i] = w.rider(now)
 	}
-	if n := parallel(10, func(i int) bool { return must(w.s.Reserve(ctx, o.ID, riders[i], now, time.Minute)) }); n != 1 {
+	if n := parallel(10, func(i int) bool { return must(w.s.Reserve(ctx, o.ID, riders[i], false, now, time.Minute)) }); n != 1 {
 		t.Fatal("offers for one order:", n)
 	}
 
@@ -151,7 +151,7 @@ func TestOneOfferPerOrderAndRider(t *testing.T) {
 		w.set(orders[i], order.Ready)
 	}
 	free := w.rider(now)
-	if n := parallel(10, func(i int) bool { return must(w.s.Reserve(ctx, orders[i], free, now, time.Minute)) }); n != 1 {
+	if n := parallel(10, func(i int) bool { return must(w.s.Reserve(ctx, orders[i], free, false, now, time.Minute)) }); n != 1 {
 		t.Fatal("offers for one rider:", n)
 	}
 }
@@ -162,7 +162,7 @@ func TestLateAcceptFreesTheSlot(t *testing.T) {
 	o := must(w.create("a"))
 	w.set(o.ID, order.Ready)
 	r := w.rider(now)
-	must(w.s.Reserve(ctx, o.ID, r, now, 30*time.Second))
+	must(w.s.Reserve(ctx, o.ID, r, false, now, 30*time.Second))
 	offer := must(w.s.Offers(ctx, r))[0].ID
 	if _, err := w.s.Accept(ctx, offer, r, now.Add(31*time.Second)); !errors.Is(err, model.ErrOffer) {
 		t.Fatal("late accept", err)
@@ -170,12 +170,12 @@ func TestLateAcceptFreesTheSlot(t *testing.T) {
 	if err := w.s.Sweep(ctx, now.Add(31*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if got := must(w.s.FreeRiders(ctx, o.ID, now)); len(got) != 0 {
+	if got := must(w.s.Riders(ctx, o.ID, now)).Riders; len(got) != 0 {
 		t.Fatal("rider offered the same order again")
 	}
 	next := must(w.create("b"))
 	w.set(next.ID, order.Ready)
-	if !must(w.s.Reserve(ctx, next.ID, r, now, time.Minute)) {
+	if !must(w.s.Reserve(ctx, next.ID, r, false, now, time.Minute)) {
 		t.Fatal("slot not released")
 	}
 }
@@ -187,10 +187,10 @@ func TestAcceptDeliverAndOffline(t *testing.T) {
 	assign := func(key string) (string, string) {
 		o := must(w.create(key))
 		w.set(o.ID, order.Ready)
-		if got := must(w.s.FreeRiders(ctx, o.ID, now)); len(got) != 1 {
+		if got := must(w.s.Riders(ctx, o.ID, now)).Riders; len(got) != 1 {
 			t.Fatal("free riders", got)
 		}
-		must(w.s.Reserve(ctx, o.ID, r, now, time.Minute))
+		must(w.s.Reserve(ctx, o.ID, r, false, now, time.Minute))
 		offer := must(w.s.Offers(ctx, r))[0].ID
 		if n := parallel(5, func(int) bool { _, err := w.s.Accept(ctx, offer, r, now); return err == nil }); n != 5 {
 			t.Fatal("winner repeats", n)
