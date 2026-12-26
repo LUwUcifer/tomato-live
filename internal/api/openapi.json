@@ -1,0 +1,393 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Tomato Live",
+  "version": "0.1.0"
+ },
+ "paths": {
+  "/api/orders": {
+   "post": {
+    "summary": "Create order",
+    "responses": {
+     "501": {
+      "description": "Not implemented yet"
+     }
+    },
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/orders/{id}/status": {
+   "post": {
+    "summary": "Change status",
+    "responses": {
+     "501": {
+      "description": "Not implemented yet"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/orders/{id}": {
+   "get": {
+    "summary": "Get order",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string"
+          },
+          "total": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/orders/{id}/track": {
+   "get": {
+    "summary": "WebSocket tracking, see README",
+    "responses": {
+     "501": {
+      "description": "Not implemented yet"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/riders/{id}/location": {
+   "post": {
+    "summary": "Rider ping",
+    "responses": {
+     "501": {
+      "description": "Not implemented yet"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/riders/{id}/offers": {
+   "get": {
+    "summary": "Pending offers",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "offers": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "offer_id": {
+              "type": "string"
+             },
+             "order_id": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/riders/{id}/offers/{offerId}/accept": {
+   "post": {
+    "summary": "Accept offer",
+    "responses": {
+     "501": {
+      "description": "Not implemented yet"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "offerId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/payments/webhook": {
+   "post": {
+    "summary": "Payment webhook",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "X-Signature",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string",
+          "enum": [
+           "payment.succeeded"
+          ]
+         },
+         "data": {
+          "type": "object",
+          "properties": {
+           "order_id": {
+            "type": "string"
+           },
+           "amount": {
+            "type": "integer"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/eval/actors": {
+   "post": {
+    "summary": "Create test actors (env flag)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "riders": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "token": {
+              "type": "string"
+             },
+             "capacity": {
+              "type": "integer"
+             }
+            }
+           }
+          },
+          "restaurants": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "token": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "customers": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "token": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "riders": {
+          "type": "integer"
+         },
+         "restaurants": {
+          "type": "integer"
+         },
+         "customers": {
+          "type": "integer"
+         },
+         "near": {
+          "type": "object",
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lng": {
+            "type": "number"
+           }
+          }
+         },
+         "rider_capacity": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer",
+    "bearerFormat": "JWT"
+   }
+  }
+ }
+}
