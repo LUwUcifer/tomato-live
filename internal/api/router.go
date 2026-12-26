@@ -2,6 +2,7 @@
 package api
 
 import (
+	"log"
 	"net/http"
 
 	"tomatolive/internal/auth"
@@ -15,6 +16,7 @@ type server struct {
 	cfg     config.Config
 	store   model.Store
 	tickets realtime.TicketStore
+	hub     *realtime.Hub
 }
 
 func Router(cfg config.Config, store model.Store) http.Handler {
@@ -23,7 +25,14 @@ func Router(cfg config.Config, store model.Store) http.Handler {
 	if !ok {
 		tickets = &realtime.Tickets{}
 	}
-	s := server{cfg, store, tickets}
+	hub := &realtime.Hub{}
+	if src, ok := store.(model.Source); ok {
+		if err := src.Watch(hub); err != nil {
+			// Tracking still refreshes every 15 s without announcements.
+			log.Printf("tracking: %v", err)
+		}
+	}
+	s := server{cfg, store, tickets, hub}
 	mux := http.NewServeMux()
 	everyone := []string{auth.Customer, auth.Restaurant, auth.Rider, auth.Admin}
 

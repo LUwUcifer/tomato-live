@@ -27,7 +27,25 @@ var (
 	ErrAmount   = model.ErrAmount
 )
 
-var _ model.Store = (*Store)(nil)
+var (
+	_ model.Store  = (*Store)(nil)
+	_ model.Source = (*Store)(nil)
+)
+
+// Watch sends later changes to n.
+func (s *Store) Watch(n model.Notifier) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.watch = n
+	return nil
+}
+
+// changed announces an order change. Call with the lock.
+func (s *Store) changed(orderID string) {
+	if s.watch != nil {
+		s.watch.OrderChanged(orderID)
+	}
+}
 
 type Store struct {
 	mu     sync.Mutex
@@ -40,6 +58,7 @@ type Store struct {
 	// created keeps each order as first returned, for idempotent repeats.
 	created map[string]Order
 	events  map[string]bool
+	watch   model.Notifier
 }
 
 func New() *Store {
@@ -95,6 +114,7 @@ func (s *Store) UpdateOrder(_ context.Context, id, _ string, fn func(*Order) err
 		return Order{}, err
 	}
 	s.orders[id] = o
+	s.changed(id)
 	if o.Status == order.Cancelled {
 		s.offers = slices.DeleteFunc(s.offers, func(f Offer) bool { return f.OrderID == id })
 	}
@@ -105,6 +125,7 @@ func (s *Store) PutOrder(o Order) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.orders[o.ID] = o
+	s.changed(o.ID)
 }
 
 func (s *Store) Order(_ context.Context, id string) (Order, bool, error) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"tomatolive/internal/order"
+	"tomatolive/internal/routing"
 )
 
 const (
@@ -91,9 +92,13 @@ type Event struct {
 // Candidate is an online rider who may be offered an order.
 type Candidate struct {
 	Actor
-	Active   int // accepted, undelivered orders
-	Reserved int // reserved slots
+	Active   int   // accepted, undelivered orders
+	Reserved int   // reserved slots
+	Held     []Leg // the active orders
 }
+
+// Leg is where an order is collected and delivered.
+type Leg struct{ Pickup, Drop routing.Point }
 
 // Area describes the riders around a restaurant.
 type Area struct {
@@ -108,6 +113,19 @@ const (
 	SearchKM     = 8  // widest dispatch radius
 	RushRadiusKM = 10 // rush hour is measured over this radius
 )
+
+// Notifier hears about changes for live tracking. Calls must not block.
+type Notifier interface {
+	OrderChanged(orderID string)
+	RiderMoved(riderID string, lat, lng float64)
+	// Resync means announcements may have been lost.
+	Resync()
+}
+
+// Source is a store that announces its changes.
+type Source interface {
+	Watch(n Notifier) error
+}
 
 // Store is everything the API, dispatcher and tracker need.
 type Store interface {

@@ -82,17 +82,30 @@ type Message struct {
 	ETA      *int         `json:"eta_seconds,omitempty"`
 }
 
-// Tracker remembers what one connection has been sent. Only the latest
-// position is read, so a slow client skips old ones.
+// Tracker remembers what one connection has been sent.
 type Tracker struct {
 	Store   model.Store
 	Router  routing.Router
 	OrderID string
+	// Follow, if set, is told which rider's positions to deliver. It is
+	// called before the rider is read, so no ping falls in between.
+	Follow func(riderID string)
 
 	started bool
 	status  order.Status
-	ping    time.Time
+	rider   string
 	etaAt   time.Time
+}
+
+// ETAIn is how long to wait before calling Next for a new ETA.
+func (t *Tracker) ETAIn(now time.Time) time.Duration {
+	if !t.started {
+		return time.Second // the first read failed; try again soon
+	}
+	if d := t.etaAt.Add(etaEvery).Sub(now); d > 0 {
+		return d
+	}
+	return etaEvery
 }
 
 // Next returns what changed, and done once the order has ended.
@@ -115,13 +128,24 @@ func (t *Tracker) Next(ctx context.Context, now time.Time) (out []Message, done 
 	if done {
 		return out, true
 	}
+	newRider := o.RiderID != t.rider
+	if newRider && t.Follow != nil {
+		t.Follow(o.RiderID)
+	}
+	due := now.Sub(t.etaAt) >= etaEvery
+	if !newRider && !due {
+		return out, false
+	}
 	rider, assigned, err := t.Store.Actor(ctx, o.RiderID)
 	assigned = assigned && err == nil
-	if assigned && rider.LastPing.After(t.ping) {
-		t.ping = rider.LastPing
+	if err == nil {
+		t.rider = o.RiderID
+	}
+	// Later positions arrive as announcements.
+	if newRider && assigned && !rider.LastPing.IsZero() {
 		out = append(out, Message{Type: "location", Location: &Location{rider.Lat, rider.Lng}})
 	}
-	if statusChanged || now.Sub(t.etaAt) >= etaEvery {
+	if due {
 		if d, ok := t.estimate(ctx, o, rider, assigned, now); ok {
 			t.etaAt = now
 			s := int(d.Seconds())

@@ -70,15 +70,15 @@ func (s server) stream(w http.ResponseWriter, r *http.Request) {
 	// Clients send nothing; this also handles pongs and close frames.
 	ctx := c.CloseRead(r.Context())
 
-	tr := &realtime.Tracker{Store: s.store, OrderID: r.PathValue("id"), Router: routing.OSRM{
+	id := r.PathValue("id")
+	// Subscribe before the snapshot so that no change falls in between.
+	sub := s.hub.Subscribe(id)
+	defer sub.Close()
+	tr := &realtime.Tracker{Store: s.store, OrderID: id, Follow: sub.Follow, Router: routing.OSRM{
 		BaseURL: s.cfg.OSRMURL, Client: http.DefaultClient, TrafficFactor: 1,
 	}}
-	poll, ping := time.NewTicker(time.Second), time.NewTicker(15*time.Second)
-	defer poll.Stop()
-	defer ping.Stop()
 
-	send := func() bool {
-		msgs, done := tr.Next(ctx, time.Now())
+	write := func(msgs ...realtime.Message) bool {
 		for _, m := range msgs {
 			b, err := json.Marshal(m)
 			if err != nil {
@@ -91,17 +91,40 @@ func (s server) stream(w http.ResponseWriter, r *http.Request) {
 				return false
 			}
 		}
+		return true
+	}
+	// The timer recalculates the ETA, and rereads the order in case an
+	// announcement was lost.
+	refresh := time.NewTimer(time.Hour)
+	defer refresh.Stop()
+	next := func() bool {
+		msgs, done := tr.Next(ctx, time.Now())
+		if !write(msgs...) {
+			return false
+		}
 		if done {
 			_ = c.Close(websocket.StatusNormalClosure, "order finished")
+			return false
 		}
-		return !done
+		refresh.Reset(tr.ETAIn(time.Now()))
+		return true
 	}
-	for ok := send(); ok; {
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+
+	for ok := next(); ok; {
 		select {
 		case <-ctx.Done():
 			return
-		case <-poll.C:
-			ok = send()
+		case <-sub.Wake():
+			if sub.Changed() {
+				ok = next()
+			}
+			if loc := sub.Location(); ok && loc != nil {
+				ok = write(realtime.Message{Type: "location", Location: loc})
+			}
+		case <-refresh.C:
+			ok = next()
 		case <-ping.C:
 			pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			ok = c.Ping(pctx) == nil

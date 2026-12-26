@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log"
 	"strconv"
@@ -22,14 +23,20 @@ const (
 
 var _ realtime.TicketStore = (*Store)(nil)
 
-// Ping writes only to Redis. The caller's token already proves the
+// Ping writes and announces only through Redis. The caller's token already proves the
 // rider, so Postgres is not asked.
 func (s *Store) Ping(ctx context.Context, riderID string, lat, lng float64, now time.Time) (bool, error) {
+	at, err := json.Marshal(position{lat, lng})
+	if err != nil {
+		return false, err
+	}
 	// Redis GEO cannot index the polar caps.
 	lat = max(-85.05112878, min(85.05112878, lat))
-	_, err := s.rdb.TxPipelined(ctx, func(p redis.Pipeliner) error {
+	_, err = s.rdb.TxPipelined(ctx, func(p redis.Pipeliner) error {
 		p.GeoAdd(ctx, geoKey, &redis.GeoLocation{Name: riderID, Latitude: lat, Longitude: lng})
 		p.ZAdd(ctx, seenKey, redis.Z{Score: float64(now.UnixMilli()), Member: riderID})
+		// Nobody listens unless a tracked order has this rider.
+		p.Publish(ctx, riderChannel+riderID, at)
 		return nil
 	})
 	return err == nil, err

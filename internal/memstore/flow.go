@@ -64,6 +64,9 @@ func (s *Store) Ping(_ context.Context, riderID string, lat, lng float64, now ti
 	}
 	a.Lat, a.Lng, a.LastPing = lat, lng, now
 	s.actors[riderID] = a
+	if s.watch != nil {
+		s.watch.RiderMoved(riderID, lat, lng)
+	}
 	return true, nil
 }
 
@@ -150,7 +153,17 @@ func (s *Store) Riders(_ context.Context, orderID string, now time.Time) (model.
 			return f.OrderID == orderID && f.RiderID == a.ID
 		})
 		if !missed && !pending && picked == 0 && active < a.Capacity && km(a) <= model.SearchKM {
-			area.Riders = append(area.Riders, model.Candidate{Actor: a, Active: active, Reserved: active})
+			var held []model.Leg
+			for _, o := range s.orders {
+				if o.RiderID == a.ID && o.Status != order.Delivered && o.Status != order.Cancelled {
+					from := s.actors[o.RestaurantID]
+					held = append(held, model.Leg{
+						Pickup: routing.Point{Lat: from.Lat, Lng: from.Lng},
+						Drop:   routing.Point{Lat: o.Lat, Lng: o.Lng},
+					})
+				}
+			}
+			area.Riders = append(area.Riders, model.Candidate{Actor: a, Active: active, Reserved: active, Held: held})
 		}
 	}
 	slices.SortFunc(area.Riders, func(a, b model.Candidate) int { return cmp.Compare(km(a.Actor), km(b.Actor)) })
@@ -200,9 +213,14 @@ func (s *Store) Accept(_ context.Context, offerID, riderID string, now time.Time
 		o.Status != order.Ready {
 		return Order{}, ErrOffer
 	}
+	// A second order is only for a rider who has collected nothing.
+	if _, picked, _ := s.load(riderID, now); picked > 0 {
+		return Order{}, ErrOffer
+	}
 	o.RiderID = riderID
 	s.orders[o.ID] = o
 	s.offers[i].Status = OfferAccepted
+	s.changed(o.ID)
 	return o, nil
 }
 
@@ -247,7 +265,11 @@ func (s *Store) Sweep(_ context.Context, now time.Time) error {
 			o.Status, o.TimeUpdated, o.RefundNeeded = order.Cancelled, now.UTC(), o.Paid
 			s.offers = slices.DeleteFunc(s.offers, func(f Offer) bool { return f.OrderID == id })
 		}
+		before := s.orders[id]
 		s.orders[id] = o
+		if o.Status != before.Status || o.RiderID != before.RiderID {
+			s.changed(id)
+		}
 	}
 	return nil
 }

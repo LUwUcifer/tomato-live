@@ -91,6 +91,23 @@ func (s *Store) Riders(ctx context.Context, orderID string, now time.Time) (mode
 	}); err != nil {
 		return area, err
 	}
+	held := map[string][]model.Leg{}
+	legs, err := s.db.Query(ctx, `SELECT o.rider_id, r.lat, r.lng, o.lat, o.lng
+		FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
+		WHERE o.rider_id = ANY($1) AND o.status NOT IN ('DELIVERED','CANCELLED')`, ids)
+	if err != nil {
+		return area, err
+	}
+	var (
+		rider int64
+		leg   model.Leg
+	)
+	if _, err := pgx.ForEachRow(legs, []any{&rider, &leg.Pickup.Lat, &leg.Pickup.Lng, &leg.Drop.Lat, &leg.Drop.Lng}, func() error {
+		held[str(rider)] = append(held[str(rider)], leg)
+		return nil
+	}); err != nil {
+		return area, err
+	}
 	for i, g := range near {
 		l, ok := loads[g.Name]
 		if !ok {
@@ -104,7 +121,7 @@ func (s *Store) Riders(ctx context.Context, orderID string, now time.Time) (mode
 			area.Riders = append(area.Riders, model.Candidate{
 				Actor: model.Actor{ID: g.Name, Role: "rider", Lat: g.Latitude, Lng: g.Longitude,
 					Capacity: l.capacity, LastPing: time.UnixMilli(int64(seen[i]))},
-				Active: l.active, Reserved: l.reserved,
+				Active: l.active, Reserved: l.reserved, Held: held[g.Name],
 			})
 		}
 	}
@@ -229,6 +246,16 @@ func (s *Store) Accept(ctx context.Context, offerID, riderID string, now time.Ti
 		}
 		if status != model.OfferPending || !now.Before(expires) || o.RiderID != "" ||
 			o.Status != order.Ready {
+			return model.ErrOffer
+		}
+		// A second order is only for a rider who has collected nothing,
+		// and that may have changed since the offer was made.
+		var carrying bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders
+			WHERE rider_id = $1 AND status = 'PICKED_UP')`, rid).Scan(&carrying); err != nil {
+			return err
+		}
+		if carrying {
 			return model.ErrOffer
 		}
 		o.RiderID = riderID

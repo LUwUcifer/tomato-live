@@ -54,35 +54,66 @@ func (e Engine) Dispatch(ctx context.Context, orderID string, now time.Time) err
 	}
 	rush := RushHour(area.Online, area.Busy)
 
+	next := model.Leg{Pickup: at, Drop: routing.Point{Lat: o.Lat, Lng: o.Lng}}
+	// Outside rush hour, idle riders come first at every radius. Only then
+	// is a busy rider considered, within the batching limits.
+	passes := []bool{false}
+	if !rush {
+		passes = append(passes, true)
+	}
 	tried := map[string]bool{}
-	for _, radius := range SearchRadiiKM {
-		var near []model.Candidate
-		for _, r := range area.Riders {
-			if len(near) == MaxCandidates {
-				break
+	for _, batching := range passes {
+		for _, radius := range SearchRadiiKM {
+			var near []model.Candidate
+			for _, r := range area.Riders {
+				if len(near) == MaxCandidates {
+					break
+				}
+				eligible := rush || r.Active == 0
+				if batching {
+					eligible = r.Active == 1 && len(r.Held) == 1 && gapM(r.Held[0].Pickup, at) <= MaxRestaurantGapM
+				}
+				if eligible && !tried[r.ID] &&
+					routing.DistanceKM(routing.Point{Lat: r.Lat, Lng: r.Lng}, at) <= radius {
+					near = append(near, r)
+				}
 			}
-			eligible := rush || r.Active == 0
-			if eligible && !tried[r.ID] &&
-				routing.DistanceKM(routing.Point{Lat: r.Lat, Lng: r.Lng}, at) <= radius {
-				near = append(near, r)
+			cs := e.rank(ctx, near, at)
+			if batching {
+				e.markCompatible(ctx, cs, near, next)
 			}
-		}
-		cs := e.rank(ctx, near, at)
-		// A rider may be taken by another order meanwhile: try the next.
-		for {
-			c, ok := Choose(cs, rush)
-			if !ok {
-				break
+			// A rider may be taken by another order meanwhile: try the next.
+			for {
+				c, ok := Choose(cs, rush)
+				if !ok {
+					break
+				}
+				made, err := e.Store.Reserve(ctx, orderID, c.ID, rush || batching, now, OfferTTL)
+				if err != nil || made {
+					return err
+				}
+				tried[c.ID] = true
+				cs = slices.DeleteFunc(cs, func(x Candidate) bool { return x.ID == c.ID })
 			}
-			made, err := e.Store.Reserve(ctx, orderID, c.ID, rush, now, OfferTTL)
-			if err != nil || made {
-				return err
-			}
-			tried[c.ID] = true
-			cs = slices.DeleteFunc(cs, func(x Candidate) bool { return x.ID == c.ID })
 		}
 	}
 	return nil
+}
+
+// markCompatible applies the batching limits to each busy rider. cs and
+// riders are in the same order.
+func (e Engine) markCompatible(ctx context.Context, cs []Candidate, riders []model.Candidate, next model.Leg) {
+	var wg sync.WaitGroup
+	for i, r := range riders {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			held := r.Held[0]
+			delay := e.addedDelay(ctx, routing.Point{Lat: r.Lat, Lng: r.Lng}, held, next)
+			cs[i].Compatible = CanBatch(false, gapM(held.Pickup, next.Pickup), delay)
+		}()
+	}
+	wg.Wait()
 }
 
 // rank asks for road times together, so a slow router costs one timeout

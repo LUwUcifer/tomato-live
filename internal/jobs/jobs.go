@@ -23,6 +23,8 @@ const (
 
 type Outbox interface {
 	Relay(ctx context.Context, limit int, publish func(model.Event) error) (int, error)
+	// Notify tells tracking clients that an order changed.
+	Notify(ctx context.Context, orderID string) error
 }
 
 // Start runs the worker, relay and sweep until stop is called.
@@ -55,7 +57,15 @@ func Start(redisAddr string, outbox Outbox, engine dispatch.Engine) (stop func()
 		}
 		return err
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	publish := func(e model.Event) error {
+		// Offers are private to the rider; every other event may change
+		// what the customer sees.
+		if e.Kind != "offer.created" {
+			if err := outbox.Notify(ctx, e.OrderID); err != nil {
+				return err
+			}
+		}
 		switch e.Kind {
 		case "order.READY", "rider.offline":
 			return enqueue(e.OrderID)
@@ -66,7 +76,6 @@ func Start(redisAddr string, outbox Outbox, engine dispatch.Engine) (stop func()
 		return nil // no job for this event yet
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{}, 2)
 	every := func(d time.Duration, fn func()) {
 		t := time.NewTicker(d)

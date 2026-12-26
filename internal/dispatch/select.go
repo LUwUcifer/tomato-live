@@ -13,6 +13,10 @@ var SearchRadiiKM = []float64{3, 5, 8}
 const (
 	MaxCandidates = 10
 	OfferTTL      = 30 * time.Second
+
+	// Batching limits.
+	MaxRestaurantGapM = 500
+	MaxAddedDelay     = 10 * time.Minute
 )
 
 type Candidate struct {
@@ -62,5 +66,5 @@ func Choose(cs []Candidate, rush bool) (Candidate, bool) {
 
 // CanBatch applies the batching limits.
 func CanBatch(anyPickedUp bool, restaurantGapM float64, maxAddedDelay time.Duration) bool {
-	return !anyPickedUp && restaurantGapM <= 500 && maxAddedDelay <= 10*time.Minute
+	return !anyPickedUp && restaurantGapM <= MaxRestaurantGapM && maxAddedDelay <= MaxAddedDelay
 }

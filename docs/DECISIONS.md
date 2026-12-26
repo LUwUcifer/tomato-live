@@ -4,7 +4,7 @@
 1. No menu or order-item tables, yet totals are server-calculated. Added menu_items and order_items.
 2. The contract gives no request body for POST /api/orders, the status endpoint or location pings.
 3. Unpaid PLACED orders never time out.
-4. "Fall back to a busy rider" versus batching limits: the code lets a busy rider take an order only if it passes CanBatch. Confirm.
+4. Outside rush hour a busy rider is offered a second order only if no idle rider is found and it passes the batching limits.
 5. Register, login and alert paths are not named. Chosen in router.go.
 6. The contract does not give ID types or the money unit. IDs are JSON strings; total and amount are integers in the same unit.
 7. Webhook status codes are our choice: 401 bad signature or timestamp, 400 bad event or amount, 404 unknown order, 200 duplicate.
@@ -24,9 +24,10 @@
 17. Queries use pgx directly; sqlc output is not generated.
 18. Online status comes from Redis; the riders.online column is unused.
 19. If Redis loses its data, assigned riders are treated as offline.
-20. The one-second ticker is used only without a database.
-21. In rush hour a rider with a free slot and nothing picked up may take a second order. The batching limits (500 m, 10 minutes) are not applied yet.
+20. The one-second ticker runs dispatch only without a database. Tracking does not poll; it rereads the order every 15 s in case an announcement was lost.
+21. In rush hour a rider with a free slot and nothing picked up may take a second order, without the batching limits. Added delay is measured against the rider serving that customer alone, on a route that collects both orders first. ETAs do not yet include the other order's stops. An offer is refused at accept if the rider has since picked up.
 22. A rider holds at most one pending offer.
+23. Every ping is published to the rider's channel, not only when the rider has orders: publishing with no subscriber is cheap and needs no lookup.
 
 ## From the design's "to confirm" list
 - READY ends the restaurant cancellation window.

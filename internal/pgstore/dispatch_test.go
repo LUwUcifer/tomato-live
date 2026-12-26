@@ -121,3 +121,38 @@ func TestLoadThroughQueue(t *testing.T) {
 	}
 	t.Logf("300 orders in %s", time.Since(start).Round(time.Second))
 }
+
+// Three of twenty riders ignore offers, so busy riders never pass 85% and
+// rush hour never starts. The others must still get a second order.
+func TestSecondSlotsOpenWithoutRushHour(t *testing.T) {
+	w := newWorld(t)
+	e := dispatch.Engine{Store: w.s, Router: line{}}
+	now := time.Now()
+	riders := make([]string, 20)
+	for i := range riders {
+		riders[i] = w.rider(now)
+	}
+	var orders []string
+	for i := range 40 {
+		o := must(w.create("k" + strconv.Itoa(i)))
+		w.set(o.ID, order.Ready)
+		orders = append(orders, o.ID)
+	}
+	assigned := 0
+	for range 2 {
+		for _, id := range orders {
+			if err := e.Dispatch(ctx, id, now); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range riders[3:] {
+				for _, f := range must(w.s.Offers(ctx, r)) {
+					must(w.s.Accept(ctx, f.ID, r, now))
+					assigned++
+				}
+			}
+		}
+	}
+	if assigned != 34 {
+		t.Fatal("assigned", assigned, "want 34")
+	}
+}

@@ -3,10 +3,10 @@
 Order dispatch and live tracking: a Go modular monolith.
 
 ## Status
-- Working on Postgres and Redis: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, tracking (not yet run), `/docs`.
+- Working on Postgres and Redis: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, live tracking with ETA, `/docs`.
 - Returns 501: AI support.
 - With a database, dispatch runs on an Asynq queue fed by the outbox.
-- Not built: pub/sub, batching, surge, rate limits, ETA in responses, simulator.
+- Partly built: batching (limits apply outside rush hour; ETAs ignore the other order). Not built: surge, rate limits, ETA in responses, simulator.
 - Without `DATABASE_URL` (as in `make run`), data is kept in memory and lost on restart.
 - Migrations run at startup.
 
@@ -56,6 +56,8 @@ Send `Authorization: Bearer <token>`, or from a browser call `POST /api/orders/:
     {"type":"location","location":{"lat":28.55,"lng":77.55}}
     {"type":"eta","eta_seconds":900}
 
-The server pings every 15 s and closes after DELIVERED or CANCELLED.
+`location` and `status` messages are sent as changes happen, through Redis pub/sub. The ETA is recalculated at most every 15 s, so after a status change it can take that long to update. A slow client skips old positions. If OSRM fails, the ETA uses straight-line distance x 1.3 at 20 km/h.
+
+The server pings every 15 s and closes after DELIVERED or CANCELLED. After a disconnect, connect again (with a new ticket in a browser) to get a fresh snapshot.
 
 See docs/DECISIONS.md for open points.

@@ -24,6 +24,8 @@ import (
 type Store struct {
 	db  *pgxpool.Pool
 	rdb *redis.Client
+	// subs are the tracking subscriptions, filled by Watch.
+	subs []*redis.PubSub
 }
 
 var _ model.Store = (*Store)(nil)
@@ -34,7 +36,7 @@ func Open(ctx context.Context, databaseURL, redisAddr string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("postgres: %w", err)
 	}
-	s := &Store{db, redis.NewClient(&redis.Options{Addr: redisAddr})}
+	s := &Store{db: db, rdb: redis.NewClient(&redis.Options{Addr: redisAddr})}
 	if err := s.migrate(ctx); err != nil {
 		s.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
@@ -47,6 +49,9 @@ func Open(ctx context.Context, databaseURL, redisAddr string) (*Store, error) {
 }
 
 func (s *Store) Close() {
+	for _, sub := range s.subs {
+		_ = sub.Close()
+	}
 	s.db.Close()
 	_ = s.rdb.Close()
 }
