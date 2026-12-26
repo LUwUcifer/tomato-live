@@ -2,7 +2,10 @@ services:
   app:
     build: .
     env_file: .env
-    depends_on: [postgres, redis, osrm]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+      osrm: {condition: service_started}
     restart: unless-stopped
   postgres:
     image: postgres:17
@@ -12,8 +15,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/migrations/0001_init.up.sql:/docker-entrypoint-initdb.d/01.sql:ro
-      - ./db/migrations/0002_time_updated.up.sql:/docker-entrypoint-initdb.d/02.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tomato -d tomato"]
+      interval: 5s
+      retries: 10
     restart: unless-stopped
   redis:
     image: redis:7

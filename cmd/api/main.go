@@ -13,6 +13,8 @@ import (
 	"tomatolive/internal/config"
 	"tomatolive/internal/dispatch"
 	"tomatolive/internal/memstore"
+	"tomatolive/internal/model"
+	"tomatolive/internal/pgstore"
 	"tomatolive/internal/routing"
 )
 
@@ -21,9 +23,22 @@ func main() {
 	if cfg.JWTSecret == "" {
 		log.Fatal("JWT_SECRET is required")
 	}
-	store := memstore.New()
+	ctx := context.Background()
+	var store model.Store
+	if cfg.DatabaseURL == "" {
+		log.Print("WARNING: DATABASE_URL is not set; data is kept in memory and lost on restart")
+		store = memstore.New()
+	} else {
+		db, err := pgstore.Open(ctx, cfg.DatabaseURL, cfg.RedisAddr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer db.Close()
+		store = db
+	}
 	if cfg.AdminEmail != "" && cfg.AdminPassword != "" {
-		if _, _, err := store.AddUser(context.Background(), memstore.Actor{
+		// An existing admin is left unchanged.
+		if _, _, err := store.AddUser(ctx, model.Actor{
 			Email: strings.ToLower(cfg.AdminEmail), Role: auth.Admin,
 			PasswordHash: auth.HashPassword(cfg.AdminPassword),
 		}); err != nil {
@@ -35,7 +50,7 @@ func main() {
 	}}
 	go func() {
 		for now := range time.Tick(time.Second) {
-			engine.Tick(context.Background(), now)
+			engine.Tick(ctx, now)
 		}
 	}()
 	srv := &http.Server{
