@@ -47,7 +47,8 @@ func TestContract(t *testing.T) {
 	if _, body = call(h, "GET", path, "", "Authorization", "Bearer "+rid.Token); body != `{"offers":[]}` {
 		t.Fatal(body)
 	}
-	store.AddOffer(memstore.Offer{ID: "f1", OrderID: "o1", RiderID: rid.ID})
+	store.AddOffer(memstore.Offer{ID: "f1", OrderID: "o1", RiderID: rid.ID,
+		Status: memstore.OfferPending, Expires: time.Now().Add(time.Minute)})
 	if _, body = call(h, "GET", path, "", "Authorization", "Bearer "+rid.Token); body != `{"offers":[{"offer_id":"f1","order_id":"o1"}]}` {
 		t.Fatal(body)
 	}

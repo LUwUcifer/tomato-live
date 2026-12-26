@@ -80,6 +80,9 @@ func (s server) updateStatus(w http.ResponseWriter, r *http.Request) {
 				o.AcceptedAt = now
 			}
 		}
+		if q.Status == order.Ready {
+			o.WaitSince = now
+		}
 		o.Status = q.Status
 		o.TimeUpdated = now // set by the server, never by the client
 		return nil

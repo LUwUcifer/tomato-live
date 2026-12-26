@@ -24,6 +24,8 @@ type Actor struct {
 	Capacity int
 
 	Email, PasswordHash string
+	LastPing            time.Time
+	Menu                map[string]int64 // item ID to price
 }
 
 // Order marshals to the order JSON; private parties are not exposed.
@@ -40,12 +42,24 @@ type Order struct {
 	Paid         bool      `json:"-"`
 	RefundNeeded bool      `json:"-"`
 	AcceptedAt   time.Time `json:"-"`
+
+	Lat, Lng                    float64   `json:"-"`
+	PlacedAt, PaidAt, WaitSince time.Time `json:"-"`
+	OfflineAlerted              bool      `json:"-"`
 }
 
 type Offer struct {
-	ID      string `json:"offer_id"`
-	OrderID string `json:"order_id"`
-	RiderID string `json:"-"`
+	ID      string    `json:"offer_id"`
+	OrderID string    `json:"order_id"`
+	RiderID string    `json:"-"`
+	Status  string    `json:"-"`
+	Expires time.Time `json:"-"`
+}
+
+type Alert struct {
+	OrderID string    `json:"order_id"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
 }
 
 type Store struct {
@@ -53,12 +67,17 @@ type Store struct {
 	next   int
 	actors map[string]Actor
 	orders map[string]Order
-	offers []Offer // pending only
-	events map[string]bool
+	offers []Offer
+	alerts []Alert
+	keys   map[string]saved
+	// created keeps each order as first returned, for idempotent repeats.
+	created map[string]Order
+	events  map[string]bool
 }
 
 func New() *Store {
-	return &Store{actors: map[string]Actor{}, orders: map[string]Order{}, events: map[string]bool{}}
+	return &Store{actors: map[string]Actor{}, orders: map[string]Order{}, events: map[string]bool{},
+		keys: map[string]saved{}, created: map[string]Order{}}
 }
 
 func (s *Store) AddActor(a Actor) Actor {
@@ -139,7 +158,7 @@ func (s *Store) Offers(riderID string) []Offer {
 	defer s.mu.Unlock()
 	out := []Offer{} // encodes as [], not null
 	for _, o := range s.offers {
-		if o.RiderID == riderID {
+		if o.RiderID == riderID && o.Status == OfferPending && time.Now().Before(o.Expires) {
 			out = append(out, o)
 		}
 	}
@@ -162,7 +181,7 @@ func (s *Store) Pay(eventID, orderID string, amount int64) error {
 		return ErrAmount
 	}
 	s.events[eventID] = true
-	o.Paid = true
+	o.Paid, o.PaidAt = true, time.Now()
 	o.RefundNeeded = o.Status == order.Cancelled
 	s.orders[orderID] = o
 	return nil

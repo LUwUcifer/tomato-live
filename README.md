@@ -3,11 +3,16 @@
 Order dispatch and live tracking: a Go modular monolith.
 
 ## Status
-- Working against a temporary in-memory store: `POST /api/eval/actors`, `GET /api/riders/:id/offers`, `GET /api/orders/:id`, `POST /api/payments/webhook`, `/docs`.
-- Auth: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`. Status changes: `POST /api/orders/:id/status`.
-- Returns 501: order creation, location pings, offer accept, tracking and support.
-- Nothing creates orders or offers yet, so the running server has none. Data is lost on restart.
-- `/openapi.json` is hand-written until Huma is added.
+- Working in memory: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, `/docs`.
+- Returns 501: tracking, track ticket, AI support.
+- Not built: Postgres and Redis wiring, batching, surge, rate limits, ETA in responses, simulator.
+- Data is lost on restart.
+
+## Order request
+    POST /api/orders   (header Idempotency-Key)
+    {"restaurant_id":"2","items":[{"menu_item_id":"1","quantity":2}],"location":{"lat":28.55,"lng":77.55}}
+
+Restaurants made by the test hook sell item "1" at 10000. Registered restaurants cannot take orders yet: they have no location or menu endpoint.
 
 ## Roles
 | Role | Status changes on their own orders |

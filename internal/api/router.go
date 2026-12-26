@@ -25,17 +25,17 @@ func Router(cfg config.Config, store *memstore.Store) http.Handler {
 		httpx.WriteError(w, http.StatusNotImplemented, "not_implemented", "endpoint not implemented yet", nil)
 	}
 	for route, role := range map[string]string{
-		"GET /api/admin/alerts":                         auth.Admin,
-		"POST /api/orders":                              auth.Customer,
-		"GET /api/orders/{id}/track":                    auth.Customer,
-		"POST /api/orders/{id}/track-ticket":            auth.Customer,
-		"POST /api/riders/{id}/location":                auth.Rider,
-		"POST /api/riders/{id}/offers/{offerId}/accept": auth.Rider,
-		"POST /api/support/ask":                         auth.Customer,
+		"GET /api/orders/{id}/track":         auth.Customer,
+		"POST /api/orders/{id}/track-ticket": auth.Customer,
+		"POST /api/support/ask":              auth.Customer,
 	} {
 		mux.HandleFunc(route, s.require(pending, role))
 	}
 
+	mux.HandleFunc("GET /api/admin/alerts", s.require(s.alerts, auth.Admin))
+	mux.HandleFunc("POST /api/orders", s.require(s.createOrder, auth.Customer))
+	mux.HandleFunc("POST /api/riders/{id}/location", s.require(s.location, auth.Rider))
+	mux.HandleFunc("POST /api/riders/{id}/offers/{offerId}/accept", s.require(s.accept, auth.Rider))
 	mux.HandleFunc("POST /api/auth/register", s.register)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("GET /api/auth/me", s.require(s.me, everyone...))

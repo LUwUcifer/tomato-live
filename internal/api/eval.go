@@ -48,7 +48,11 @@ func (s server) createActors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	make1 := func(role string, c int) actor {
-		a := s.store.AddActor(memstore.Actor{Role: role, Lat: q.Near.Lat, Lng: q.Near.Lng, Capacity: c})
+		m := memstore.Actor{Role: role, Lat: q.Near.Lat, Lng: q.Near.Lng, Capacity: c}
+		if role == "restaurant" {
+			m.Menu = map[string]int64{"1": 10000}
+		}
+		a := s.store.AddActor(m)
 		return actor{a.ID, auth.Issue(s.cfg.JWTSecret, auth.Claims{
 			Subject: a.ID, Role: role, Expires: time.Now().Add(24 * time.Hour).Unix(),
 		})}

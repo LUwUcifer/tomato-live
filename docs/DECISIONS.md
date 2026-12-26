@@ -12,6 +12,10 @@
 8. time_updated is a response field set by the server, not a request field.
 9. Tokens last 24 h and cannot be revoked. Login is not rate limited yet.
 
+10. The order request body is our proposal, not part of the contract.
+11. Restaurant registration captures no location, and there is no menu endpoint.
+12. The design does not say when dispatch starts. It starts at ACCEPTED.
+
 ## From the design's "to confirm" list
 - READY ends the restaurant cancellation window.
 - Idle riders beat batching outside rush hour.

@@ -9,8 +9,8 @@
    "post": {
     "summary": "Create order",
     "responses": {
-     "501": {
-      "description": "Not implemented yet"
+     "201": {
+      "description": "Created"
      }
     },
     "parameters": [
@@ -27,7 +27,47 @@
      {
       "bearer": []
      }
-    ]
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "restaurant_id": {
+          "type": "string"
+         },
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "menu_item_id": {
+             "type": "string"
+            },
+            "quantity": {
+             "type": "integer"
+            }
+           }
+          }
+         },
+         "location": {
+          "type": "object",
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lng": {
+            "type": "number"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
    }
   },
   "/api/orders/{id}/status": {
@@ -181,8 +221,8 @@
    "post": {
     "summary": "Rider ping",
     "responses": {
-     "501": {
-      "description": "Not implemented yet"
+     "204": {
+      "description": "Saved"
      }
     },
     "parameters": [
@@ -199,7 +239,25 @@
      {
       "bearer": []
      }
-    ]
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        }
+       }
+      }
+     }
+    }
    }
   },
   "/api/riders/{id}/offers": {
@@ -254,8 +312,8 @@
    "post": {
     "summary": "Accept offer",
     "responses": {
-     "501": {
-      "description": "Not implemented yet"
+     "200": {
+      "description": "OK"
      }
     },
     "parameters": [
@@ -531,6 +589,21 @@
   "/api/auth/me": {
    "get": {
     "summary": "Current user",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/admin/alerts": {
+   "get": {
+    "summary": "Admin alerts",
     "security": [
      {
       "bearer": []

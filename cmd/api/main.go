@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strings"
@@ -10,7 +11,9 @@ import (
 	"tomatolive/internal/api"
 	"tomatolive/internal/auth"
 	"tomatolive/internal/config"
+	"tomatolive/internal/dispatch"
 	"tomatolive/internal/memstore"
+	"tomatolive/internal/routing"
 )
 
 func main() {
@@ -25,6 +28,14 @@ func main() {
 			PasswordHash: auth.HashPassword(cfg.AdminPassword),
 		})
 	}
+	engine := dispatch.Engine{Store: store, Router: routing.OSRM{
+		BaseURL: cfg.OSRMURL, Client: http.DefaultClient, TrafficFactor: 1,
+	}}
+	go func() {
+		for now := range time.Tick(time.Second) {
+			engine.Tick(context.Background(), now)
+		}
+	}()
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           api.Router(cfg, store),
