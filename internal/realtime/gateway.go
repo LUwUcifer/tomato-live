@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"tomatolive/internal/eta"
-	"tomatolive/internal/memstore"
+	"tomatolive/internal/model"
 	"tomatolive/internal/order"
 	"tomatolive/internal/routing"
 )
@@ -27,7 +27,14 @@ type ticket struct {
 	expires time.Time
 }
 
-// Tickets are single use.
+// TicketStore issues and redeems single-use tickets. Issue returns ""
+// if the ticket could not be saved.
+type TicketStore interface {
+	Issue(orderID string, now time.Time) string
+	Redeem(id, orderID string, now time.Time) bool
+}
+
+// Tickets is the in-memory TicketStore. Tickets are single use.
 type Tickets struct {
 	mu sync.Mutex
 	m  map[string]ticket
@@ -69,16 +76,16 @@ type Location struct {
 
 // Message type is snapshot, status, location or eta.
 type Message struct {
-	Type     string          `json:"type"`
-	Order    *memstore.Order `json:"order,omitempty"`
-	Location *Location       `json:"location,omitempty"`
-	ETA      *int            `json:"eta_seconds,omitempty"`
+	Type     string       `json:"type"`
+	Order    *model.Order `json:"order,omitempty"`
+	Location *Location    `json:"location,omitempty"`
+	ETA      *int         `json:"eta_seconds,omitempty"`
 }
 
 // Tracker remembers what one connection has been sent. Only the latest
 // position is read, so a slow client skips old ones.
 type Tracker struct {
-	Store   *memstore.Store
+	Store   model.Store
 	Router  routing.Router
 	OrderID string
 
@@ -90,7 +97,10 @@ type Tracker struct {
 
 // Next returns what changed, and done once the order has ended.
 func (t *Tracker) Next(ctx context.Context, now time.Time) (out []Message, done bool) {
-	o, ok := t.Store.Order(t.OrderID)
+	o, ok, err := t.Store.Order(ctx, t.OrderID)
+	if err != nil {
+		return nil, false // a storage fault must not end the stream
+	}
 	if !ok {
 		return nil, true
 	}
@@ -105,7 +115,8 @@ func (t *Tracker) Next(ctx context.Context, now time.Time) (out []Message, done 
 	if done {
 		return out, true
 	}
-	rider, assigned := t.Store.Actor(o.RiderID)
+	rider, assigned, err := t.Store.Actor(ctx, o.RiderID)
+	assigned = assigned && err == nil
 	if assigned && rider.LastPing.After(t.ping) {
 		t.ping = rider.LastPing
 		out = append(out, Message{Type: "location", Location: &Location{rider.Lat, rider.Lng}})
@@ -120,9 +131,9 @@ func (t *Tracker) Next(ctx context.Context, now time.Time) (out []Message, done 
 	return out, false
 }
 
-func (t *Tracker) estimate(ctx context.Context, o memstore.Order, rider memstore.Actor, assigned bool, now time.Time) (time.Duration, bool) {
-	rest, ok := t.Store.Actor(o.RestaurantID)
-	if !ok {
+func (t *Tracker) estimate(ctx context.Context, o model.Order, rider model.Actor, assigned bool, now time.Time) (time.Duration, bool) {
+	rest, ok, err := t.Store.Actor(ctx, o.RestaurantID)
+	if err != nil || !ok {
 		return 0, false
 	}
 	travel := func(a, b routing.Point) time.Duration {

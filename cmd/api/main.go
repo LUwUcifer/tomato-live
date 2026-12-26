@@ -23,10 +23,12 @@ func main() {
 	}
 	store := memstore.New()
 	if cfg.AdminEmail != "" && cfg.AdminPassword != "" {
-		store.AddUser(memstore.Actor{
+		if _, _, err := store.AddUser(context.Background(), memstore.Actor{
 			Email: strings.ToLower(cfg.AdminEmail), Role: auth.Admin,
 			PasswordHash: auth.HashPassword(cfg.AdminPassword),
-		})
+		}); err != nil {
+			log.Fatalf("create admin: %v", err)
+		}
 	}
 	engine := dispatch.Engine{Store: store, Router: routing.OSRM{
 		BaseURL: cfg.OSRMURL, Client: http.DefaultClient, TrafficFactor: 1,

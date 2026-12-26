@@ -11,7 +11,7 @@ import (
 
 	"tomatolive/internal/auth"
 	"tomatolive/internal/httpx"
-	"tomatolive/internal/memstore"
+	"tomatolive/internal/model"
 )
 
 type ctxKey struct{}
@@ -61,7 +61,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func normalise(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
-func (s server) session(w http.ResponseWriter, status int, a memstore.Actor) {
+func (s server) session(w http.ResponseWriter, status int, a model.Actor) {
 	token := auth.Issue(s.cfg.JWTSecret, auth.Claims{
 		Subject: a.ID, Role: a.Role, Expires: time.Now().Add(auth.TokenTTL).Unix(),
 	})
@@ -82,11 +82,15 @@ func (s server) register(w http.ResponseWriter, r *http.Request) {
 			"need a valid email, a password of 8 to 128 characters and role customer, restaurant or rider", nil)
 		return
 	}
-	a := memstore.Actor{Email: email, PasswordHash: auth.HashPassword(q.Password), Role: q.Role}
+	a := model.Actor{Email: email, PasswordHash: auth.HashPassword(q.Password), Role: q.Role}
 	if q.Role == auth.Rider {
 		a.Capacity = 2
 	}
-	a, ok := s.store.AddUser(a)
+	a, ok, err := s.store.AddUser(r.Context(), a)
+	if err != nil {
+		internal(w, err)
+		return
+	}
 	if !ok {
 		httpx.WriteError(w, http.StatusConflict, "email_taken", "email already registered", nil)
 		return
@@ -102,7 +106,11 @@ func (s server) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &q) {
 		return
 	}
-	a, found := s.store.UserByEmail(normalise(q.Email))
+	a, found, err := s.store.UserByEmail(r.Context(), normalise(q.Email))
+	if err != nil {
+		internal(w, err)
+		return
+	}
 	hash := a.PasswordHash
 	if !found {
 		hash = dummyHash

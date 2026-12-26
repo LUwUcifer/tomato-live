@@ -3,64 +3,31 @@
 package memstore
 
 import (
-	"errors"
+	"context"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"tomatolive/internal/model"
 	"tomatolive/internal/order"
 )
 
-var (
-	ErrNotFound = errors.New("not found")
-	ErrAmount   = errors.New("amount does not match order total")
+// The shared types live in package model.
+type (
+	Actor = model.Actor
+	Order = model.Order
+	Offer = model.Offer
+	Alert = model.Alert
+	Item  = model.Item
 )
 
-type Actor struct {
-	ID       string
-	Role     string
-	Lat, Lng float64
-	Capacity int
+var (
+	ErrNotFound = model.ErrNotFound
+	ErrAmount   = model.ErrAmount
+)
 
-	Email, PasswordHash string
-	LastPing            time.Time
-	Menu                map[string]int64 // item ID to price
-}
-
-// Order marshals to the order JSON; private parties are not exposed.
-type Order struct {
-	ID     string       `json:"id"`
-	Status order.Status `json:"status"`
-	Total  int64        `json:"total"`
-	// TimeUpdated is the last status change.
-	TimeUpdated time.Time `json:"time_updated,omitzero"`
-
-	CustomerID   string    `json:"-"`
-	RestaurantID string    `json:"-"`
-	RiderID      string    `json:"-"`
-	Paid         bool      `json:"-"`
-	RefundNeeded bool      `json:"-"`
-	AcceptedAt   time.Time `json:"-"`
-
-	Lat, Lng                    float64   `json:"-"`
-	PlacedAt, PaidAt, WaitSince time.Time `json:"-"`
-	OfflineAlerted              bool      `json:"-"`
-}
-
-type Offer struct {
-	ID      string    `json:"offer_id"`
-	OrderID string    `json:"order_id"`
-	RiderID string    `json:"-"`
-	Status  string    `json:"-"`
-	Expires time.Time `json:"-"`
-}
-
-type Alert struct {
-	OrderID string    `json:"order_id"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
-}
+var _ model.Store = (*Store)(nil)
 
 type Store struct {
 	mu     sync.Mutex
@@ -80,44 +47,44 @@ func New() *Store {
 		keys: map[string]saved{}, created: map[string]Order{}}
 }
 
-func (s *Store) AddActor(a Actor) Actor {
+func (s *Store) AddActor(_ context.Context, a Actor) (Actor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.next++
 	a.ID = strconv.Itoa(s.next)
 	s.actors[a.ID] = a
-	return a
+	return a, nil
 }
 
 // AddUser returns false if the email is taken.
-func (s *Store) AddUser(a Actor) (Actor, bool) {
+func (s *Store) AddUser(_ context.Context, a Actor) (Actor, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, u := range s.actors {
 		if u.Email == a.Email {
-			return Actor{}, false
+			return Actor{}, false, nil
 		}
 	}
 	s.next++
 	a.ID = strconv.Itoa(s.next)
 	s.actors[a.ID] = a
-	return a, true
+	return a, true, nil
 }
 
-func (s *Store) UserByEmail(email string) (Actor, bool) {
+func (s *Store) UserByEmail(_ context.Context, email string) (Actor, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, u := range s.actors {
 		if email != "" && u.Email == email {
-			return u, true
+			return u, true, nil
 		}
 	}
-	return Actor{}, false
+	return Actor{}, false, nil
 }
 
 // UpdateOrder applies fn atomically and saves only if it returns nil.
 // Cancelling also closes the order's pending offers.
-func (s *Store) UpdateOrder(id string, fn func(*Order) error) (Order, error) {
+func (s *Store) UpdateOrder(_ context.Context, id, _ string, fn func(*Order) error) (Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o, ok := s.orders[id]
@@ -140,11 +107,11 @@ func (s *Store) PutOrder(o Order) {
 	s.orders[o.ID] = o
 }
 
-func (s *Store) Order(id string) (Order, bool) {
+func (s *Store) Order(_ context.Context, id string) (Order, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o, ok := s.orders[id]
-	return o, ok
+	return o, ok, nil
 }
 
 func (s *Store) AddOffer(o Offer) {
@@ -153,7 +120,7 @@ func (s *Store) AddOffer(o Offer) {
 	s.offers = append(s.offers, o)
 }
 
-func (s *Store) Offers(riderID string) []Offer {
+func (s *Store) Offers(_ context.Context, riderID string) ([]Offer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []Offer{} // encodes as [], not null
@@ -162,12 +129,12 @@ func (s *Store) Offers(riderID string) []Offer {
 			out = append(out, o)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // Pay records the event and marks the order paid in one step.
 // A repeated event ID changes nothing.
-func (s *Store) Pay(eventID, orderID string, amount int64) error {
+func (s *Store) Pay(_ context.Context, eventID, orderID string, amount int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.events[eventID] {

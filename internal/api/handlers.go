@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
 	"tomatolive/internal/httpx"
-	"tomatolive/internal/memstore"
+	"tomatolive/internal/model"
 	"tomatolive/internal/payment"
 )
 
@@ -19,8 +20,18 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// internal logs the cause and hides it from the caller.
+func internal(w http.ResponseWriter, err error) {
+	log.Printf("api: %v", err)
+	httpx.WriteError(w, http.StatusInternalServerError, "internal", "something went wrong", nil)
+}
+
 func (s server) getOrder(w http.ResponseWriter, r *http.Request) {
-	o, found := s.store.Order(r.PathValue("id"))
+	o, found, err := s.store.Order(r.Context(), r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
 	if !found {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "order not found", nil)
 		return
@@ -38,7 +49,12 @@ func (s server) listOffers(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not your offers", nil)
 		return
 	}
-	writeJSON(w, map[string]any{"offers": s.store.Offers(c.Subject)})
+	offers, err := s.store.Offers(r.Context(), c.Subject)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"offers": offers})
 }
 
 func (s server) webhook(w http.ResponseWriter, r *http.Request) {
@@ -56,11 +72,13 @@ func (s server) webhook(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_event", "invalid event", nil)
 		return
 	}
-	switch err := s.store.Pay(e.ID, e.Data.OrderID, e.Data.Amount); {
-	case errors.Is(err, memstore.ErrNotFound):
+	switch err := s.store.Pay(r.Context(), e.ID, e.Data.OrderID, e.Data.Amount); {
+	case errors.Is(err, model.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "order not found", nil)
-	case errors.Is(err, memstore.ErrAmount):
+	case errors.Is(err, model.ErrAmount):
 		httpx.WriteError(w, http.StatusBadRequest, "wrong_amount", err.Error(), nil)
+	case err != nil:
+		internal(w, err) // the provider should retry
 	default:
 		w.WriteHeader(http.StatusOK)
 	}

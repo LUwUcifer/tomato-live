@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestAuthAndStatus(t *testing.T) {
 	if c, _ := set(res, "ACCEPTED"); c != 409 {
 		t.Fatal("unpaid order accepted", c)
 	}
-	if err := store.Pay("e1", "o1", 1); err != nil {
+	if err := store.Pay(context.Background(), "e1", "o1", 1); err != nil {
 		t.Fatal(err)
 	}
 	if c, _ := set(cus, "ACCEPTED"); c != 403 {
@@ -63,7 +64,7 @@ func TestAuthAndStatus(t *testing.T) {
 	if c, _ := set(cus, "CANCELLED"); c != 200 {
 		t.Fatal("cancel in window", c)
 	}
-	if o, _ := store.Order("o1"); !o.RefundNeeded {
+	if o, _, _ := store.Order(context.Background(), "o1"); !o.RefundNeeded {
 		t.Fatal("no refund flag")
 	}
 }

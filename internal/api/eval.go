@@ -7,7 +7,7 @@ import (
 
 	"tomatolive/internal/auth"
 	"tomatolive/internal/httpx"
-	"tomatolive/internal/memstore"
+	"tomatolive/internal/model"
 )
 
 const maxActors = 1000
@@ -47,12 +47,20 @@ func (s server) createActors(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid actors request", nil)
 		return
 	}
+	var failed error
 	make1 := func(role string, c int) actor {
-		m := memstore.Actor{Role: role, Lat: q.Near.Lat, Lng: q.Near.Lng, Capacity: c}
+		if failed != nil {
+			return actor{}
+		}
+		m := model.Actor{Role: role, Lat: q.Near.Lat, Lng: q.Near.Lng, Capacity: c}
 		if role == "restaurant" {
 			m.Menu = map[string]int64{"1": 10000}
 		}
-		a := s.store.AddActor(m)
+		a, err := s.store.AddActor(r.Context(), m)
+		if err != nil {
+			failed = err
+			return actor{}
+		}
 		return actor{a.ID, auth.Issue(s.cfg.JWTSecret, auth.Claims{
 			Subject: a.ID, Role: role, Expires: time.Now().Add(24 * time.Hour).Unix(),
 		})}
@@ -70,6 +78,10 @@ func (s server) createActors(w http.ResponseWriter, r *http.Request) {
 	}
 	for range q.Customers {
 		out.Customers = append(out.Customers, make1("customer", 0))
+	}
+	if failed != nil {
+		internal(w, failed)
+		return
 	}
 	writeJSON(w, out)
 }

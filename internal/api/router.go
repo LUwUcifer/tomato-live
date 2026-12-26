@@ -7,18 +7,23 @@ import (
 	"tomatolive/internal/auth"
 	"tomatolive/internal/config"
 	"tomatolive/internal/httpx"
-	"tomatolive/internal/memstore"
+	"tomatolive/internal/model"
 	"tomatolive/internal/realtime"
 )
 
 type server struct {
 	cfg     config.Config
-	store   *memstore.Store
-	tickets *realtime.Tickets
+	store   model.Store
+	tickets realtime.TicketStore
 }
 
-func Router(cfg config.Config, store *memstore.Store) http.Handler {
-	s := server{cfg, store, &realtime.Tickets{}}
+func Router(cfg config.Config, store model.Store) http.Handler {
+	// A store that can keep tickets (Redis) takes over from memory.
+	tickets, ok := store.(realtime.TicketStore)
+	if !ok {
+		tickets = &realtime.Tickets{}
+	}
+	s := server{cfg, store, tickets}
 	mux := http.NewServeMux()
 	everyone := []string{auth.Customer, auth.Restaurant, auth.Rider, auth.Admin}
 

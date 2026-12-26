@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -15,9 +16,11 @@ import (
 )
 
 // owns writes the error unless the order belongs to the customer.
-func (s server) owns(w http.ResponseWriter, orderID, customerID string) bool {
-	o, ok := s.store.Order(orderID)
+func (s server) owns(w http.ResponseWriter, r *http.Request, customerID string) bool {
+	o, ok, err := s.store.Order(r.Context(), r.PathValue("id"))
 	switch {
+	case err != nil:
+		internal(w, err)
 	case !ok:
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "order not found", nil)
 	case o.CustomerID != customerID:
@@ -30,9 +33,15 @@ func (s server) owns(w http.ResponseWriter, orderID, customerID string) bool {
 
 func (s server) trackTicket(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if s.owns(w, id, claims(r).Subject) {
-		writeJSON(w, map[string]string{"ticket": s.tickets.Issue(id, time.Now())})
+	if !s.owns(w, r, claims(r).Subject) {
+		return
 	}
+	ticket := s.tickets.Issue(id, time.Now())
+	if ticket == "" {
+		internal(w, errors.New("ticket not saved"))
+		return
+	}
+	writeJSON(w, map[string]string{"ticket": ticket})
 }
 
 // track accepts a ticket (browsers) or a bearer token.
@@ -46,7 +55,7 @@ func (s server) track(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.require(func(w http.ResponseWriter, r *http.Request) {
-		if s.owns(w, r.PathValue("id"), claims(r).Subject) {
+		if s.owns(w, r, claims(r).Subject) {
 			s.stream(w, r)
 		}
 	}, auth.Customer)(w, r)

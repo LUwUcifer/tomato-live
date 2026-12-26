@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -72,7 +73,7 @@ func TestContract(t *testing.T) {
 	if pay("e2", "500") != 200 || pay("e2", "500") != 200 {
 		t.Fatal("payment or duplicate failed")
 	}
-	if o, _ := store.Order("o1"); !o.Paid {
+	if o, _, _ := store.Order(context.Background(), "o1"); !o.Paid {
 		t.Fatal("not paid")
 	}
 	if c, _ := call(h, "POST", "/api/payments/webhook", `{}`, "X-Signature", "t=1,v1=00"); c != 401 {

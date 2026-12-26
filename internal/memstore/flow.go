@@ -1,43 +1,34 @@
 package memstore
 
 import (
-	"errors"
+	"context"
 	"slices"
 	"strconv"
 	"time"
 
+	"tomatolive/internal/model"
 	"tomatolive/internal/order"
 )
 
 const (
-	OfferPending  = "PENDING"
-	OfferAccepted = "ACCEPTED"
-	OfferExpired  = "EXPIRED"
+	OfferPending  = model.OfferPending
+	OfferAccepted = model.OfferAccepted
+	OfferExpired  = model.OfferExpired
 
-	OnlineFor = 60 * time.Second
+	OnlineFor = model.OnlineFor
 )
 
 var (
-	ErrKeyReused = errors.New("idempotency key reused with a different body")
-	ErrOffer     = errors.New("offer is no longer available")
-	ErrMenu      = errors.New("unknown restaurant or menu item")
+	ErrKeyReused = model.ErrKeyReused
+	ErrOffer     = model.ErrOffer
+	ErrMenu      = model.ErrMenu
 )
 
 type saved struct{ hash, id string }
 
-type Item struct {
-	MenuItemID string `json:"menu_item_id"`
-	Quantity   int64  `json:"quantity"`
-}
-
-// Online reports whether the rider pinged recently.
-func (a Actor) Online(now time.Time) bool {
-	return !a.LastPing.IsZero() && now.Sub(a.LastPing) <= OnlineFor
-}
-
 // CreateOrder prices and saves an order once per customer and key.
 // A repeat returns the order exactly as it was first created.
-func (s *Store) CreateOrder(key, hash string, o Order, items []Item) (Order, error) {
+func (s *Store) CreateOrder(_ context.Context, key, hash string, o Order, items []Item) (Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := o.CustomerID + "\x00" + key
@@ -62,23 +53,23 @@ func (s *Store) CreateOrder(key, hash string, o Order, items []Item) (Order, err
 	return o, nil
 }
 
-func (s *Store) Ping(riderID string, lat, lng float64, now time.Time) bool {
+func (s *Store) Ping(_ context.Context, riderID string, lat, lng float64, now time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.actors[riderID]
 	if !ok || a.Role != "rider" {
-		return false
+		return false, nil
 	}
 	a.Lat, a.Lng, a.LastPing = lat, lng, now
 	s.actors[riderID] = a
-	return true
+	return true, nil
 }
 
-func (s *Store) Actor(id string) (Actor, bool) {
+func (s *Store) Actor(_ context.Context, id string) (Actor, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.actors[id]
-	return a, ok
+	return a, ok, nil
 }
 
 // held counts a rider's live orders and pending offers. Call with the lock.
@@ -107,7 +98,7 @@ func (s *Store) needsOffer(o Order, now time.Time) bool {
 }
 
 // Waiting returns orders that need an offer, oldest first.
-func (s *Store) Waiting(now time.Time) []Order {
+func (s *Store) Waiting(_ context.Context, now time.Time) ([]Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Order
@@ -117,12 +108,12 @@ func (s *Store) Waiting(now time.Time) []Order {
 		}
 	}
 	slices.SortFunc(out, func(a, b Order) int { return a.PlacedAt.Compare(b.PlacedAt) })
-	return out
+	return out, nil
 }
 
 // FreeRiders returns online riders holding nothing who have not let this
 // order's offer expire. One order per rider until batching is built.
-func (s *Store) FreeRiders(orderID string, now time.Time) []Actor {
+func (s *Store) FreeRiders(_ context.Context, orderID string, now time.Time) ([]Actor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Actor
@@ -134,24 +125,24 @@ func (s *Store) FreeRiders(orderID string, now time.Time) []Actor {
 			out = append(out, a)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // Reserve rechecks under the lock and creates the offer.
-func (s *Store) Reserve(orderID, riderID string, now time.Time, ttl time.Duration) bool {
+func (s *Store) Reserve(_ context.Context, orderID, riderID string, now time.Time, ttl time.Duration) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.needsOffer(s.orders[orderID], now) || s.held(riderID, now) != 0 {
-		return false
+		return false, nil
 	}
 	s.next++
 	s.offers = append(s.offers, Offer{ID: strconv.Itoa(s.next), OrderID: orderID,
 		RiderID: riderID, Status: OfferPending, Expires: now.Add(ttl)})
-	return true
+	return true, nil
 }
 
 // Accept assigns the order. A repeat by the winner succeeds again.
-func (s *Store) Accept(offerID, riderID string, now time.Time) (Order, error) {
+func (s *Store) Accept(_ context.Context, offerID, riderID string, now time.Time) (Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := slices.IndexFunc(s.offers, func(f Offer) bool { return f.ID == offerID && f.RiderID == riderID })
@@ -173,14 +164,14 @@ func (s *Store) Accept(offerID, riderID string, now time.Time) (Order, error) {
 	return o, nil
 }
 
-func (s *Store) Alerts() []Alert {
+func (s *Store) Alerts(_ context.Context) ([]Alert, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]Alert{}, s.alerts...)
+	return append([]Alert{}, s.alerts...), nil
 }
 
 // Sweep expires offers, handles offline riders and applies system timeouts.
-func (s *Store) Sweep(now time.Time) {
+func (s *Store) Sweep(_ context.Context, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, f := range s.offers {
@@ -188,7 +179,7 @@ func (s *Store) Sweep(now time.Time) {
 			s.offers[i].Status = OfferExpired
 		}
 	}
-	alert := func(id, msg string) { s.alerts = append(s.alerts, Alert{id, msg, now}) }
+	alert := func(id, msg string) { s.alerts = append(s.alerts, Alert{OrderID: id, Message: msg, At: now}) }
 	for id, o := range s.orders {
 		if o.Status == order.Delivered || o.Status == order.Cancelled {
 			continue
@@ -216,4 +207,5 @@ func (s *Store) Sweep(now time.Time) {
 		}
 		s.orders[id] = o
 	}
+	return nil
 }

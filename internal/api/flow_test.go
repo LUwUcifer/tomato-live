@@ -73,7 +73,7 @@ func TestOrderFlow(t *testing.T) {
 
 	var winner, offer string
 	for _, r := range a.Riders {
-		if got := store.Offers(r.ID); len(got) == 1 {
+		if got, _ := store.Offers(context.Background(), r.ID); len(got) == 1 {
 			if winner != "" {
 				t.Fatal("two pending offers")
 			}
@@ -107,17 +107,18 @@ func TestOrderFlow(t *testing.T) {
 
 func TestLateAcceptAndTimeout(t *testing.T) {
 	store := memstore.New()
-	rider := store.AddActor(memstore.Actor{Role: "rider", Capacity: 2})
+	rider, _ := store.AddActor(context.Background(), memstore.Actor{Role: "rider", Capacity: 2})
 	now := time.Now()
 	store.PutOrder(memstore.Order{ID: "o1", Status: "READY", WaitSince: now})
-	store.Ping(rider.ID, 0, 0, now)
-	store.Reserve("o1", rider.ID, now, 30*time.Second)
-	id := store.Offers(rider.ID)[0].ID
-	if _, err := store.Accept(id, rider.ID, now.Add(31*time.Second)); err != memstore.ErrOffer {
+	store.Ping(context.Background(), rider.ID, 0, 0, now)
+	store.Reserve(context.Background(), "o1", rider.ID, now, 30*time.Second)
+	offers, _ := store.Offers(context.Background(), rider.ID)
+	id := offers[0].ID
+	if _, err := store.Accept(context.Background(), id, rider.ID, now.Add(31*time.Second)); err != memstore.ErrOffer {
 		t.Fatal("late accept", err)
 	}
-	store.Sweep(now.Add(10 * time.Minute))
-	if o, _ := store.Order("o1"); o.Status != "CANCELLED" {
+	store.Sweep(context.Background(), now.Add(10*time.Minute))
+	if o, _, _ := store.Order(context.Background(), "o1"); o.Status != "CANCELLED" {
 		t.Fatal(o.Status)
 	}
 }

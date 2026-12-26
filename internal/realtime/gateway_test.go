@@ -17,7 +17,7 @@ func (line) TravelTime(_ context.Context, a, b routing.Point) (time.Duration, er
 
 func TestTracker(t *testing.T) {
 	s := memstore.New()
-	r := s.AddActor(memstore.Actor{Role: "restaurant"})
+	r, _ := s.AddActor(context.Background(), memstore.Actor{Role: "restaurant"})
 	s.PutOrder(memstore.Order{ID: "o", Status: "PLACED", RestaurantID: r.ID})
 	tr := &Tracker{Store: s, Router: line{}, OrderID: "o"}
 	now := time.Now()

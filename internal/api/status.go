@@ -7,7 +7,7 @@ import (
 
 	"tomatolive/internal/auth"
 	"tomatolive/internal/httpx"
-	"tomatolive/internal/memstore"
+	"tomatolive/internal/model"
 	"tomatolive/internal/order"
 )
 
@@ -18,7 +18,7 @@ var (
 )
 
 // party reports whether the caller is connected to the order.
-func party(c auth.Claims, o memstore.Order) bool {
+func party(c auth.Claims, o model.Order) bool {
 	switch c.Role {
 	case auth.Admin:
 		return true
@@ -53,7 +53,7 @@ func (s server) updateStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	c := claims(r)
 	// The check and the write happen under one lock.
-	o, err := s.store.UpdateOrder(r.PathValue("id"), func(o *memstore.Order) error {
+	o, err := s.store.UpdateOrder(r.Context(), r.PathValue("id"), c.Subject, func(o *model.Order) error {
 		if !party(c, *o) {
 			return errForbidden
 		}
@@ -88,12 +88,14 @@ func (s server) updateStatus(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	switch {
-	case errors.Is(err, memstore.ErrNotFound):
+	case errors.Is(err, model.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "order not found", nil)
 	case errors.Is(err, errForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", err.Error(), nil)
-	case err != nil:
+	case errors.Is(err, errTransition), errors.Is(err, errUnpaid):
 		httpx.WriteError(w, http.StatusConflict, "conflict", err.Error(), nil)
+	case err != nil:
+		internal(w, err)
 	default:
 		writeJSON(w, o)
 	}

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"tomatolive/internal/httpx"
-	"tomatolive/internal/memstore"
+	"tomatolive/internal/model"
 	"tomatolive/internal/order"
 )
 
@@ -38,9 +38,9 @@ func (s server) createOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q struct {
-		RestaurantID string          `json:"restaurant_id"`
-		Items        []memstore.Item `json:"items"`
-		Location     point           `json:"location"`
+		RestaurantID string       `json:"restaurant_id"`
+		Items        []model.Item `json:"items"`
+		Location     point        `json:"location"`
 	}
 	if json.NewDecoder(bytes.NewReader(body)).Decode(&q) != nil || len(q.Items) == 0 ||
 		len(q.Items) > 100 || !q.Location.valid() {
@@ -55,15 +55,17 @@ func (s server) createOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := sha256.Sum256(body)
 	now := time.Now().UTC()
-	o, err := s.store.CreateOrder(key, hex.EncodeToString(sum[:]), memstore.Order{
+	o, err := s.store.CreateOrder(r.Context(), key, hex.EncodeToString(sum[:]), model.Order{
 		Status: order.Placed, CustomerID: claims(r).Subject, RestaurantID: q.RestaurantID,
 		Lat: *q.Location.Lat, Lng: *q.Location.Lng, PlacedAt: now, TimeUpdated: now,
 	}, q.Items)
 	switch {
-	case errors.Is(err, memstore.ErrKeyReused):
+	case errors.Is(err, model.ErrKeyReused):
 		httpx.WriteError(w, http.StatusConflict, "key_reused", err.Error(), nil)
-	case err != nil:
+	case errors.Is(err, model.ErrMenu):
 		bad(err.Error())
+	case err != nil:
+		internal(w, err)
 	default:
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
