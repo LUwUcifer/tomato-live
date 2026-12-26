@@ -194,10 +194,10 @@
   },
   "/api/orders/{id}/track": {
    "get": {
-    "summary": "WebSocket tracking, see README",
+    "summary": "WebSocket tracking (ticket or bearer), see README",
     "responses": {
-     "501": {
-      "description": "Not implemented yet"
+     "101": {
+      "description": "Switching protocols"
      }
     },
     "parameters": [
@@ -208,12 +208,20 @@
       "schema": {
        "type": "string"
       }
+     },
+     {
+      "name": "ticket",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
      }
     ],
     "security": [
      {
       "bearer": []
-     }
+     },
+     {}
     ]
    }
   },
@@ -604,6 +612,31 @@
   "/api/admin/alerts": {
    "get": {
     "summary": "Admin alerts",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/orders/{id}/track-ticket": {
+   "post": {
+    "summary": "Single-use 30 s ticket",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "security": [
      {
       "bearer": []

@@ -1,13 +1,17 @@
 // Package config reads settings from the environment.
 package config
 
-import "os"
+import (
+	"os"
+	"strings"
+)
 
 type Config struct {
 	Addr, DatabaseURL, RedisAddr, OSRMURL string
 	JWTSecret, WebhookSecret              string
 	AnthropicAPIKey, AnthropicModel       string
 	AdminEmail, AdminPassword             string
+	AllowedOrigins                        []string
 	EvalHooks                             bool
 }
 
@@ -30,6 +34,7 @@ func Load() Config {
 		AnthropicModel:  env("ANTHROPIC_MODEL", ""),
 		AdminEmail:      env("ADMIN_EMAIL", ""),
 		AdminPassword:   env("ADMIN_PASSWORD", ""),
+		AllowedOrigins:  strings.Fields(env("ALLOWED_ORIGINS", "")),
 		EvalHooks:       env("ENABLE_EVAL_HOOKS", "false") == "true",
 	}
 }

@@ -8,15 +8,17 @@ import (
 	"tomatolive/internal/config"
 	"tomatolive/internal/httpx"
 	"tomatolive/internal/memstore"
+	"tomatolive/internal/realtime"
 )
 
 type server struct {
-	cfg   config.Config
-	store *memstore.Store
+	cfg     config.Config
+	store   *memstore.Store
+	tickets *realtime.Tickets
 }
 
 func Router(cfg config.Config, store *memstore.Store) http.Handler {
-	s := server{cfg, store}
+	s := server{cfg, store, &realtime.Tickets{}}
 	mux := http.NewServeMux()
 	everyone := []string{auth.Customer, auth.Restaurant, auth.Rider, auth.Admin}
 
@@ -25,13 +27,13 @@ func Router(cfg config.Config, store *memstore.Store) http.Handler {
 		httpx.WriteError(w, http.StatusNotImplemented, "not_implemented", "endpoint not implemented yet", nil)
 	}
 	for route, role := range map[string]string{
-		"GET /api/orders/{id}/track":         auth.Customer,
-		"POST /api/orders/{id}/track-ticket": auth.Customer,
-		"POST /api/support/ask":              auth.Customer,
+		"POST /api/support/ask": auth.Customer,
 	} {
 		mux.HandleFunc(route, s.require(pending, role))
 	}
 
+	mux.HandleFunc("GET /api/orders/{id}/track", s.track)
+	mux.HandleFunc("POST /api/orders/{id}/track-ticket", s.require(s.trackTicket, auth.Customer))
 	mux.HandleFunc("GET /api/admin/alerts", s.require(s.alerts, auth.Admin))
 	mux.HandleFunc("POST /api/orders", s.require(s.createOrder, auth.Customer))
 	mux.HandleFunc("POST /api/riders/{id}/location", s.require(s.location, auth.Rider))

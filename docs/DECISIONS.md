@@ -16,6 +16,8 @@
 11. Restaurant registration captures no location, and there is no menu endpoint.
 12. The design does not say when dispatch starts. It starts at ACCEPTED.
 
+13. Ready orders with no rider assume a 5 minute wait in the ETA.
+
 ## From the design's "to confirm" list
 - READY ends the restaurant cancellation window.
 - Idle riders beat batching outside rush hour.

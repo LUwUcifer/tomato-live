@@ -3,8 +3,8 @@
 Order dispatch and live tracking: a Go modular monolith.
 
 ## Status
-- Working in memory: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, `/docs`.
-- Returns 501: tracking, track ticket, AI support.
+- Working in memory: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, tracking (not yet run), `/docs`.
+- Returns 501: AI support.
 - Not built: Postgres and Redis wiring, batching, surge, rate limits, ETA in responses, simulator.
 - Data is lost on restart.
 
@@ -25,6 +25,8 @@ Restaurants made by the test hook sell item "1" at 10000. Registered restaurants
 `time_updated` is set by the server on each status change.
 
 ## Run
+First run `go mod tidy` once to download libraries and create go.sum.
+
     make test
     make run
 For Docker: copy .env.example to .env, fill it in, run scripts/prepare-osrm.sh, then make up.
@@ -37,10 +39,15 @@ For Docker: copy .env.example to .env, fill it in, run scripts/prepare-osrm.sh, 
 5. AI support, rate limiting, batching, surge
 6. Simulator, load test, docs
 
-## Tracking channel (planned, returns 501 today)
+## Tracking channel
 WebSocket at `GET /api/orders/:id/track`, for the customer who owns the order.
-- Auth: `Authorization: Bearer <token>`. Browsers first call `POST /api/orders/:id/track-ticket` for a single-use, 30 s ticket.
-- Server messages: a snapshot on connect, then status, location and ETA updates.
-- The server pings every 15 s and closes after DELIVERED or CANCELLED.
-- Message schemas and how the ticket is passed will be documented with the implementation.
+Send `Authorization: Bearer <token>`, or from a browser call `POST /api/orders/:id/track-ticket` and connect with `?ticket=<ticket>` (single use, 30 s).
+
+    {"type":"snapshot","order":{"id":"5","status":"ACCEPTED","total":20000,"time_updated":"..."}}
+    {"type":"status","order":{...}}
+    {"type":"location","location":{"lat":28.55,"lng":77.55}}
+    {"type":"eta","eta_seconds":900}
+
+The server pings every 15 s and closes after DELIVERED or CANCELLED.
+
 See docs/DECISIONS.md for open points.
