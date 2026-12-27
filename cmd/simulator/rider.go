@@ -21,6 +21,7 @@ type rider struct {
 	*sim
 	actor
 	pos     routing.Point
+	roam    routing.Point // where an idle rider is heading
 	bag     []carried
 	seen    map[string]time.Time // ignored offers
 	pinged  time.Time
@@ -64,11 +65,26 @@ func (r *rider) ping(ctx context.Context) {
 	}
 }
 
-// move heads for the next pickup, then the drop-offs.
+// head moves towards target by up to step km and reports arrival.
+func (r *rider) head(target routing.Point, step float64) bool {
+	if d := routing.DistanceKM(r.pos, target); d > step {
+		r.pos.Lat += (target.Lat - r.pos.Lat) * step / d
+		r.pos.Lng += (target.Lng - r.pos.Lng) * step / d
+		return false
+	}
+	r.pos = target
+	return true
+}
+
+// move heads for the next pickup, then the drop-offs. An idle rider
+// cruises between random points, slowly enough to stay a fair candidate.
 func (r *rider) move(ctx context.Context) {
 	step := r.speed * time.Since(r.stepped).Seconds() / 1000 // km
 	r.stepped = time.Now()
 	if len(r.bag) == 0 {
+		if r.roam == (routing.Point{}) || r.head(r.roam, step/5) {
+			r.roam = near(routing.Point{Lat: r.lat, Lng: r.lng}, 2.5)
+		}
 		return
 	}
 	i := slices.IndexFunc(r.bag, func(c carried) bool { return !c.picked })
@@ -81,12 +97,9 @@ func (r *rider) move(ctx context.Context) {
 	if !r.bag[next].picked {
 		target, to = v.(job).pickup, "PICKED_UP"
 	}
-	if d := routing.DistanceKM(r.pos, target); d > step {
-		r.pos.Lat += (target.Lat - r.pos.Lat) * step / d
-		r.pos.Lng += (target.Lng - r.pos.Lng) * step / d
+	if !r.head(target, step) {
 		return
 	}
-	r.pos = target
 	id := r.bag[next].id
 	code, err := r.c.call(ctx, "POST", "/api/orders/"+id+"/status", r.Token,
 		jsonBody(map[string]string{"status": to}), nil)

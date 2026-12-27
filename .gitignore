@@ -3,3 +3,5 @@
 data/
 *.osm.pbf
 .idea/
+
+/api
