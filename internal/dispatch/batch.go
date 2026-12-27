@@ -1,9 +1,7 @@
 package dispatch
 
 import (
-	"context"
 	"math"
-	"sync"
 	"time"
 
 	"tomatolive/internal/model"
@@ -13,41 +11,29 @@ import (
 // gapM is the straight-line distance between two restaurants in metres.
 func gapM(a, b routing.Point) float64 { return routing.DistanceKM(a, b) * 1000 }
 
+// delayTrips lists the journeys addedDelay needs.
+func delayTrips(from routing.Point, held, next model.Leg) []routing.Trip {
+	legs := [2]model.Leg{held, next}
+	var out []routing.Trip
+	for i, l := range legs {
+		other := legs[1-i]
+		out = append(out,
+			routing.Trip{From: from, To: l.Pickup},
+			routing.Trip{From: l.Pickup, To: l.Drop},
+			routing.Trip{From: l.Pickup, To: other.Pickup},
+			routing.Trip{From: l.Pickup, To: other.Drop},
+			routing.Trip{From: l.Drop, To: other.Drop})
+	}
+	return out
+}
+
 // addedDelay is how much later the worse-off customer is served if a rider
 // at from carries both orders, using the best route that collects both
 // before delivering either. Each customer is compared with the rider going
 // straight to their restaurant and then to them.
-func (e Engine) addedDelay(ctx context.Context, from routing.Point, held, next model.Leg) time.Duration {
-	type pair struct{ a, b routing.Point }
-	var (
-		mu    sync.Mutex
-		wg    sync.WaitGroup
-		times = map[pair]time.Duration{}
-	)
-	ask := func(a, b routing.Point) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			d, err := e.Router.TravelTime(ctx, a, b)
-			if err != nil {
-				d = routing.Fallback(a, b)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			times[pair{a, b}] = d
-		}()
-	}
+func addedDelay(times map[routing.Trip]time.Duration, from routing.Point, held, next model.Leg) time.Duration {
 	legs := [2]model.Leg{held, next}
-	for i, l := range legs {
-		other := legs[1-i]
-		ask(from, l.Pickup)
-		ask(l.Pickup, l.Drop)
-		ask(l.Pickup, other.Pickup)
-		ask(l.Pickup, other.Drop)
-		ask(l.Drop, other.Drop)
-	}
-	wg.Wait()
-	t := func(a, b routing.Point) time.Duration { return times[pair{a, b}] }
+	t := func(a, b routing.Point) time.Duration { return times[routing.Trip{From: a, To: b}] }
 
 	best := time.Duration(math.MaxInt64)
 	for first := range 2 { // which order is collected first

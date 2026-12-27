@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"slices"
-	"sync"
 	"time"
 
 	"tomatolive/internal/model"
@@ -109,39 +108,35 @@ func (e Engine) Dispatch(ctx context.Context, orderID string, now time.Time) err
 // markCompatible applies the batching limits to riders with one order. cs and
 // riders are in the same order.
 func (e Engine) markCompatible(ctx context.Context, cs []Candidate, riders []model.Candidate, next model.Leg) {
-	var wg sync.WaitGroup
+	at := func(r model.Candidate) routing.Point { return routing.Point{Lat: r.Lat, Lng: r.Lng} }
+	var ask []int
+	var trips []routing.Trip
 	for i, r := range riders {
 		if r.Active != 1 || len(r.Held) != 1 || gapM(r.Held[0].Pickup, next.Pickup) > MaxRestaurantGapM {
 			continue
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			held := r.Held[0]
-			delay := e.addedDelay(ctx, routing.Point{Lat: r.Lat, Lng: r.Lng}, held, next)
-			cs[i].Compatible = CanBatch(false, gapM(held.Pickup, next.Pickup), delay)
-		}()
+		ask = append(ask, i)
+		trips = append(trips, delayTrips(at(r), r.Held[0], next)...)
 	}
-	wg.Wait()
+	// One request covers every rider being checked.
+	times := routing.Times(ctx, e.Router, trips)
+	for _, i := range ask {
+		held := riders[i].Held[0]
+		delay := addedDelay(times, at(riders[i]), held, next)
+		cs[i].Compatible = CanBatch(false, gapM(held.Pickup, next.Pickup), delay)
+	}
 }
 
-// rank asks for road times together, so a slow router costs one timeout
-// rather than one per rider.
+// rank times every rider's trip to the restaurant in one request.
 func (e Engine) rank(ctx context.Context, riders []model.Candidate, at routing.Point) []Candidate {
-	out := make([]Candidate, len(riders))
-	var wg sync.WaitGroup
+	trips := make([]routing.Trip, len(riders))
 	for i, r := range riders {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			from := routing.Point{Lat: r.Lat, Lng: r.Lng}
-			eta, err := e.Router.TravelTime(ctx, from, at)
-			if err != nil {
-				eta = routing.Fallback(from, at)
-			}
-			out[i] = Candidate{ID: r.ID, Capacity: r.Capacity, Active: r.Active, Reserved: r.Reserved, ETA: eta}
-		}()
+		trips[i] = routing.Trip{From: routing.Point{Lat: r.Lat, Lng: r.Lng}, To: at}
 	}
-	wg.Wait()
+	times := routing.Times(ctx, e.Router, trips)
+	out := make([]Candidate, len(riders))
+	for i, r := range riders {
+		out[i] = Candidate{ID: r.ID, Capacity: r.Capacity, Active: r.Active, Reserved: r.Reserved, ETA: times[trips[i]]}
+	}
 	return out
 }

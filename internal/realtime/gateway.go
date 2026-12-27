@@ -170,16 +170,22 @@ func estimate(ctx context.Context, store model.Store, router routing.Router, o m
 	if !ok {
 		return 0, false
 	}
-	// path is the time to visit each point in turn.
-	path := func(points ...routing.Point) (total time.Duration) {
-		for i := 1; i < len(points); i++ {
-			d, err := router.TravelTime(ctx, points[i-1], points[i])
-			if err != nil {
-				d = routing.Fallback(points[i-1], points[i])
+	// paths times each list of stops, using one request for all of them.
+	paths := func(lists ...[]routing.Point) []time.Duration {
+		var trips []routing.Trip
+		for _, p := range lists {
+			for i := 1; i < len(p); i++ {
+				trips = append(trips, routing.Trip{From: p[i-1], To: p[i]})
 			}
-			total += d
 		}
-		return total
+		times := routing.Times(ctx, router, trips)
+		out := make([]time.Duration, len(lists))
+		for n, p := range lists {
+			for i := 1; i < len(p); i++ {
+				out[n] += times[routing.Trip{From: p[i-1], To: p[i]}]
+			}
+		}
+		return out
 	}
 	to := routing.Point{Lat: o.Lat, Lng: o.Lng}
 	at := routing.Point{Lat: rider.Lat, Lng: rider.Lng}
@@ -210,7 +216,7 @@ func estimate(ctx context.Context, store model.Store, router routing.Router, o m
 	}
 	if o.Status == order.PickedUp {
 		points := append(append([]routing.Point{at}, pickups...), drops...)
-		return path(append(points, to)...), true
+		return paths(append(points, to))[0], true
 	}
 	prep := eta.DefaultPrep
 	if !o.AcceptedAt.IsZero() {
@@ -223,9 +229,10 @@ func estimate(ctx context.Context, store model.Store, router routing.Router, o m
 	case assigned:
 		collect := append([]routing.Point{at, from}, pickups...)
 		deliver := append([]routing.Point{collect[len(collect)-1]}, drops...)
-		return eta.Assigned(prep, path(collect...), path(append(deliver, to)...)), true
+		t := paths(collect, append(deliver, to))
+		return eta.Assigned(prep, t[0], t[1]), true
 	case o.Status == order.Ready:
-		return eta.ReadyNoRider(riderWait, path(from, to)), true
+		return eta.ReadyNoRider(riderWait, paths([]routing.Point{from, to})[0]), true
 	}
-	return eta.Cooking(prep, path(from, to)), true
+	return eta.Cooking(prep, paths([]routing.Point{from, to})[0]), true
 }
