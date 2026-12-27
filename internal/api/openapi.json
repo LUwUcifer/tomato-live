@@ -719,6 +719,151 @@
      }
     }
    }
+  },
+  "/api/restaurants/{id}/location": {
+   "put": {
+    "summary": "Set restaurant location",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Saved"
+     },
+     "400": {
+      "description": "Invalid"
+     },
+     "403": {
+      "description": "Not your restaurant"
+     }
+    }
+   }
+  },
+  "/api/restaurants/{id}/menu/{itemId}": {
+   "put": {
+    "summary": "Add or replace a menu item",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "itemId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "name",
+         "price"
+        ],
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "price": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Saved"
+     },
+     "400": {
+      "description": "Invalid"
+     },
+     "403": {
+      "description": "Not your restaurant"
+     },
+     "409": {
+      "description": "Location not set"
+     }
+    }
+   }
+  },
+  "/api/restaurants/{id}/menu": {
+   "get": {
+    "summary": "Get menu",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Menu items"
+     },
+     "404": {
+      "description": "No such restaurant"
+     }
+    }
+   }
   }
  },
  "components": {

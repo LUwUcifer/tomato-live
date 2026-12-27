@@ -265,7 +265,8 @@ func (s *Store) Sweep(_ context.Context, now time.Time) error {
 		}
 		unaccepted := o.Status == order.Placed && o.Paid && now.Sub(o.PaidAt) >= 2*time.Minute
 		noRider := o.Status == order.Ready && o.RiderID == "" && now.Sub(o.WaitSince) >= 10*time.Minute
-		if unaccepted || noRider {
+		unpaid := o.Status == order.Placed && !o.Paid && now.Sub(o.PlacedAt) >= model.UnpaidFor
+		if unaccepted || noRider || unpaid {
 			o.Status, o.TimeUpdated, o.RefundNeeded = order.Cancelled, now.UTC(), o.Paid
 			s.offers = slices.DeleteFunc(s.offers, func(f Offer) bool { return f.OrderID == id })
 		}

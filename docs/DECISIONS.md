@@ -3,7 +3,7 @@
 ## Gaps found in the design
 1. No menu or order-item tables, yet totals are server-calculated. Added menu_items and order_items.
 2. The contract gives no request body for POST /api/orders, the status endpoint or location pings.
-3. Unpaid PLACED orders never time out.
+3. Unpaid PLACED orders are cancelled after 15 minutes. A later payment is flagged for refund.
 4. Outside rush hour a busy rider is offered a second order only if no idle rider is found and it passes the batching limits.
 5. Register, login and alert paths are not named. Chosen in router.go.
 6. The contract does not give ID types or the money unit. IDs are JSON strings; total and amount are integers in the same unit.
@@ -13,7 +13,7 @@
 9. Tokens last 24 h and cannot be revoked. Login and register share a limit per IP.
 
 10. The order request body is our proposal, not part of the contract.
-11. Restaurant registration captures no location, and there is no menu endpoint.
+11. A restaurant sets its location and menu after registering. It chooses the item IDs; items cannot be removed.
 12. Dispatch starts at READY, as the brief says.
 
 13. Ready orders with no rider assume a 5 minute wait in the ETA.

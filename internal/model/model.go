@@ -17,14 +17,17 @@ const (
 	OfferExpired  = "EXPIRED"
 
 	OnlineFor = 60 * time.Second
+	// UnpaidFor is how long an order may wait for payment.
+	UnpaidFor = 15 * time.Minute
 )
 
 var (
-	ErrNotFound  = errors.New("not found")
-	ErrAmount    = errors.New("amount does not match order total")
-	ErrKeyReused = errors.New("idempotency key reused with a different body")
-	ErrOffer     = errors.New("offer is no longer available")
-	ErrMenu      = errors.New("unknown restaurant or menu item")
+	ErrNotFound   = errors.New("not found")
+	ErrAmount     = errors.New("amount does not match order total")
+	ErrKeyReused  = errors.New("idempotency key reused with a different body")
+	ErrOffer      = errors.New("offer is no longer available")
+	ErrMenu       = errors.New("unknown restaurant or menu item")
+	ErrNoLocation = errors.New("set the restaurant location first")
 )
 
 type Actor struct {
@@ -75,6 +78,12 @@ type Offer struct {
 	RiderID string    `json:"-"`
 	Status  string    `json:"-"`
 	Expires time.Time `json:"-"`
+}
+
+type MenuItem struct {
+	ID    string `json:"menu_item_id"`
+	Name  string `json:"name"`
+	Price int64  `json:"price"`
 }
 
 type Alert struct {
@@ -143,6 +152,13 @@ type Store interface {
 	Actor(ctx context.Context, id string) (Actor, bool, error)
 	// Ping returns false if the rider is unknown.
 	Ping(ctx context.Context, riderID string, lat, lng float64, now time.Time) (bool, error)
+
+	// SetLocation creates or moves a restaurant.
+	SetLocation(ctx context.Context, restaurantID string, lat, lng float64) error
+	// SetMenuItem adds or replaces an item. The location must be set.
+	SetMenuItem(ctx context.Context, restaurantID string, item MenuItem) error
+	// Menu returns false if the restaurant has no location yet.
+	Menu(ctx context.Context, restaurantID string) ([]MenuItem, bool, error)
 
 	CreateOrder(ctx context.Context, key, hash string, o Order, items []Item) (Order, error)
 	Order(ctx context.Context, id string) (Order, bool, error)

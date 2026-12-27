@@ -4,7 +4,7 @@
 set -eu
 dir="$(cd "$(dirname "$0")/.." && pwd)"
 apt-get update
-apt-get install -y docker.io docker-compose-v2 docker-buildx cron
+apt-get install -y docker.io docker-compose-v2 docker-buildx cron make
 snap install aws-cli --classic
 # Headroom for building the image on a 4 GB machine.
 if [ ! -f /swapfile ]; then

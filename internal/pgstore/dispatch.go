@@ -342,13 +342,15 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 	errs = append(errs, s.offline(ctx, now))
 
 	const overdue = `((status = 'PLACED' AND paid_at <= $1) OR
-		(status = 'READY' AND rider_id IS NULL AND rider_wait_since <= $2))`
+		(status = 'READY' AND rider_id IS NULL AND rider_wait_since <= $2) OR
+		(status = 'PLACED' AND paid_at IS NULL AND placed_at <= $3))`
+	unpaid := now.Add(-model.UnpaidFor)
 	unaccepted, noRider := now.Add(-2*time.Minute), now.Add(-10*time.Minute)
-	ids, err = s.ids(ctx, `SELECT id FROM orders WHERE `+overdue, unaccepted, noRider)
+	ids, err = s.ids(ctx, `SELECT id FROM orders WHERE `+overdue, unaccepted, noRider, unpaid)
 	each(ids, err, func(tx pgx.Tx, id int64) error {
 		// Check again under the lock: the order may have moved on.
-		o, err := scanOrder(tx.QueryRow(ctx, selectOrder+` WHERE id = $3 AND `+overdue+` FOR UPDATE`,
-			unaccepted, noRider, id))
+		o, err := scanOrder(tx.QueryRow(ctx, selectOrder+` WHERE id = $4 AND `+overdue+` FOR UPDATE`,
+			unaccepted, noRider, unpaid, id))
 		if noRows(err) {
 			return nil
 		}

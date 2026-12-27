@@ -57,6 +57,9 @@ func Router(cfg config.Config, store model.Store) http.Handler {
 	mux.HandleFunc("POST /api/orders/{id}/status", s.require(s.updateStatus, everyone...))
 	mux.HandleFunc("GET /api/riders/{id}/offers", s.require(s.listOffers, auth.Rider))
 	mux.HandleFunc("POST /api/payments/webhook", s.webhook)
+	mux.HandleFunc("PUT /api/restaurants/{id}/location", s.require(s.setLocation, auth.Restaurant))
+	mux.HandleFunc("PUT /api/restaurants/{id}/menu/{itemId}", s.require(s.setMenuItem, auth.Restaurant))
+	mux.HandleFunc("GET /api/restaurants/{id}/menu", s.require(s.menu, everyone...))
 	mux.HandleFunc("GET /openapi.json", serveSpec)
 	mux.HandleFunc("GET /docs", serveDocs)
 	if cfg.EvalHooks {

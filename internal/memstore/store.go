@@ -59,11 +59,12 @@ type Store struct {
 	created map[string]Order
 	events  map[string]bool
 	watch   model.Notifier
+	names   map[string]string // menu item names
 }
 
 func New() *Store {
 	return &Store{actors: map[string]Actor{}, orders: map[string]Order{}, events: map[string]bool{},
-		keys: map[string]saved{}, created: map[string]Order{}}
+		keys: map[string]saved{}, created: map[string]Order{}, names: map[string]string{}}
 }
 
 func (s *Store) AddActor(_ context.Context, a Actor) (Actor, error) {
