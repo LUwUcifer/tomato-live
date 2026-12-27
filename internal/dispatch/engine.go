@@ -14,6 +14,8 @@ import (
 type Engine struct {
 	Store  model.Store
 	Router routing.Router
+	// Surge, if set, serves the oldest orders first in rush hour.
+	Surge *Surge
 }
 
 // Tick is the queue-free loop used with the in-memory store.
@@ -53,6 +55,9 @@ func (e Engine) Dispatch(ctx context.Context, orderID string, now time.Time) err
 		return err
 	}
 	rush := RushHour(area.Online, area.Busy)
+	if rush && e.Surge != nil {
+		return e.Surge.oldestFirst(ctx, e, now)
+	}
 
 	next := model.Leg{Pickup: at, Drop: routing.Point{Lat: o.Lat, Lng: o.Lng}}
 	// Outside rush hour, idle riders come first at every radius. Only then
@@ -79,7 +84,8 @@ func (e Engine) Dispatch(ctx context.Context, orderID string, now time.Time) err
 				}
 			}
 			cs := e.rank(ctx, near, at)
-			if batching {
+			// In rush hour a compatible rider is preferred.
+			if rush || batching {
 				e.markCompatible(ctx, cs, near, next)
 			}
 			// A rider may be taken by another order meanwhile: try the next.
@@ -100,11 +106,14 @@ func (e Engine) Dispatch(ctx context.Context, orderID string, now time.Time) err
 	return nil
 }
 
-// markCompatible applies the batching limits to each busy rider. cs and
+// markCompatible applies the batching limits to riders with one order. cs and
 // riders are in the same order.
 func (e Engine) markCompatible(ctx context.Context, cs []Candidate, riders []model.Candidate, next model.Leg) {
 	var wg sync.WaitGroup
 	for i, r := range riders {
+		if r.Active != 1 || len(r.Held) != 1 || gapM(r.Held[0].Pickup, next.Pickup) > MaxRestaurantGapM {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

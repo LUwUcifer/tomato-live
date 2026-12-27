@@ -66,6 +66,7 @@ type Order struct {
 	Lat, Lng                    float64   `json:"-"`
 	PlacedAt, PaidAt, WaitSince time.Time `json:"-"`
 	OfflineAlerted              bool      `json:"-"`
+	PromisedAt                  time.Time `json:"-"`
 }
 
 type Offer struct {
@@ -80,6 +81,12 @@ type Alert struct {
 	OrderID string    `json:"order_id"`
 	Message string    `json:"message"`
 	At      time.Time `json:"at"`
+}
+
+// Step is one entry in an order's history.
+type Step struct {
+	Event string    `json:"event"`
+	At    time.Time `json:"at"`
 }
 
 // Event is an outbox row.
@@ -156,6 +163,15 @@ type Store interface {
 	Expire(ctx context.Context, orderID string, now time.Time) error
 	Accept(ctx context.Context, offerID, riderID string, now time.Time) (Order, error)
 	Offers(ctx context.Context, riderID string) ([]Offer, error)
+
+	// RiderOrders returns the rider's accepted, undelivered orders.
+	RiderOrders(ctx context.Context, riderID string) ([]Order, error)
+	// Live returns every unfinished order, oldest first.
+	Live(ctx context.Context) ([]Order, error)
+	// LatestOrder is the customer's newest unfinished order, or else
+	// newest order; "" if there is none.
+	LatestOrder(ctx context.Context, customerID string) (string, error)
+	History(ctx context.Context, orderID string) ([]Step, error)
 
 	Sweep(ctx context.Context, now time.Time) error
 	Alerts(ctx context.Context) ([]Alert, error)

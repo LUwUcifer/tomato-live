@@ -15,7 +15,7 @@ import (
 
 const selectOrder = `SELECT id, status, total_paise, time_updated, customer_id, restaurant_id,
 	rider_id, paid_at, refund_needed, accepted_at, lat, lng, placed_at, rider_wait_since,
-	offline_alerted FROM orders`
+	offline_alerted, promised_at FROM orders`
 
 type row interface{ Scan(...any) error }
 
@@ -40,9 +40,10 @@ func scanOrder(r row) (model.Order, error) {
 		id, customer, restaurant        int64
 		rider                           *int64
 		updated, paid, accepted, waited *time.Time
+		promised                        *time.Time
 	)
 	err := r.Scan(&id, &o.Status, &o.Total, &updated, &customer, &restaurant, &rider, &paid,
-		&o.RefundNeeded, &accepted, &o.Lat, &o.Lng, &o.PlacedAt, &waited, &o.OfflineAlerted)
+		&o.RefundNeeded, &accepted, &o.Lat, &o.Lng, &o.PlacedAt, &waited, &o.OfflineAlerted, &promised)
 	if err != nil {
 		return model.Order{}, err
 	}
@@ -51,6 +52,7 @@ func scanOrder(r row) (model.Order, error) {
 		o.RiderID = str(*rider)
 	}
 	o.TimeUpdated, o.PaidAt, o.AcceptedAt, o.WaitSince = at(updated), at(paid), at(accepted), at(waited)
+	o.PromisedAt = at(promised)
 	o.Paid, o.PlacedAt = paid != nil, o.PlacedAt.UTC()
 	return o, nil
 }

@@ -52,7 +52,7 @@ func TestLoadThroughQueue(t *testing.T) {
 	for i := range riders {
 		riders[i] = w.rider(now)
 	}
-	stop, err := jobs.Start(os.Getenv("TEST_REDIS_ADDR"), w.s, dispatch.Engine{Store: w.s, Router: line{}})
+	stop, err := jobs.Start(os.Getenv("TEST_REDIS_ADDR"), w.s, dispatch.Engine{Store: w.s, Router: line{}, Surge: &dispatch.Surge{}})
 	if err != nil {
 		t.Fatal(err)
 	}

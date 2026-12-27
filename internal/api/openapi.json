@@ -11,6 +11,9 @@
     "responses": {
      "201": {
       "description": "Created"
+     },
+     "429": {
+      "description": "Rate limited"
      }
     },
     "parameters": [
@@ -231,6 +234,9 @@
     "responses": {
      "204": {
       "description": "Saved"
+     },
+     "429": {
+      "description": "Rate limited"
      }
     },
     "parameters": [
@@ -547,6 +553,9 @@
         }
        }
       }
+     },
+     "429": {
+      "description": "Rate limited"
      }
     }
    }
@@ -590,6 +599,9 @@
         }
        }
       }
+     },
+     "429": {
+      "description": "Rate limited"
      }
     }
    }
@@ -637,6 +649,65 @@
       }
      }
     ],
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/support/ask": {
+   "post": {
+    "summary": "Ask about your order",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "question"
+        ],
+        "properties": {
+         "question": {
+          "type": "string",
+          "maxLength": 1000
+         },
+         "order_id": {
+          "type": "string",
+          "description": "Defaults to your newest unfinished order"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "answer, source (model or template) and facts"
+     },
+     "404": {
+      "description": "No such order of yours"
+     },
+     "429": {
+      "description": "Rate limited"
+     }
+    }
+   }
+  },
+  "/api/admin/delays": {
+   "get": {
+    "summary": "Late orders and why",
     "security": [
      {
       "bearer": []

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"tomatolive/internal/eta"
 	"tomatolive/internal/model"
 	"tomatolive/internal/order"
 	"tomatolive/internal/routing"
@@ -50,6 +51,9 @@ func (s *Store) CreateOrder(_ context.Context, key, hash string, o Order, items 
 	}
 	s.next++
 	o.ID = strconv.Itoa(s.next)
+	rest := s.actors[o.RestaurantID]
+	o.PromisedAt = o.PlacedAt.Add(eta.DefaultPrep + routing.Fallback(
+		routing.Point{Lat: rest.Lat, Lng: rest.Lng}, routing.Point{Lat: o.Lat, Lng: o.Lng}))
 	s.orders[o.ID], s.created[o.ID] = o, o
 	s.keys[k] = saved{hash, o.ID}
 	return o, nil

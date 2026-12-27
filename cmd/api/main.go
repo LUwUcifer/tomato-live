@@ -49,7 +49,7 @@ func main() {
 	}
 	engine := dispatch.Engine{Store: store, Router: routing.OSRM{
 		BaseURL: cfg.OSRMURL, Client: http.DefaultClient, TrafficFactor: 1,
-	}}
+	}, Surge: &dispatch.Surge{}}
 	if outbox != nil {
 		stop, err := jobs.Start(cfg.RedisAddr, outbox, engine)
 		if err != nil {

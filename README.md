@@ -6,7 +6,7 @@ Order dispatch and live tracking: a Go modular monolith.
 - Working on Postgres and Redis: auth, order creation, status changes, payments, rider pings, dispatch, offer accept, admin alerts, live tracking with ETA, `/docs`.
 - Returns 501: AI support.
 - With a database, dispatch runs on an Asynq queue fed by the outbox.
-- Partly built: batching (limits apply outside rush hour; ETAs ignore the other order). Not built: surge, rate limits, ETA in responses, simulator.
+- AI support, delay reasons, rate limits, batching and surge handling. Not built: ETA in responses, simulator.
 - Without `DATABASE_URL` (as in `make run`), data is kept in memory and lost on restart.
 - Migrations run at startup.
 
@@ -61,3 +61,16 @@ Send `Authorization: Bearer <token>`, or from a browser call `POST /api/orders/:
 The server pings every 15 s and closes after DELIVERED or CANCELLED. After a disconnect, connect again (with a new ticket in a browser) to get a fresh snapshot.
 
 See docs/DECISIONS.md for open points.
+
+## Support and limits
+
+`POST /api/support/ask` takes `{"question", "order_id"?}` and answers from the caller's own order. Without `ANTHROPIC_API_KEY`, or if the model fails, a template answers. `facts` in the response come from the database; the model's wording is not checked against them. Admins see late orders at `GET /api/admin/delays`.
+
+| Limit | Variable | Default | With eval hooks on |
+| --- | --- | --- | --- |
+| Register and login, per IP per minute | `LIMIT_LOGIN_PER_MINUTE` | 10 | 60 |
+| Orders, per customer per minute | `LIMIT_ORDERS_PER_MINUTE` | 60 | 300 |
+| Pings, per rider per second | `LIMIT_PINGS_PER_SECOND` | 2 | 2 |
+| Support, per customer per minute | `LIMIT_SUPPORT_PER_MINUTE` | 5 | 5 |
+
+0 turns a limit off.

@@ -146,7 +146,7 @@ func (t *Tracker) Next(ctx context.Context, now time.Time) (out []Message, done 
 		out = append(out, Message{Type: "location", Location: &Location{rider.Lat, rider.Lng}})
 	}
 	if due {
-		if d, ok := t.estimate(ctx, o, rider, assigned, now); ok {
+		if d, ok := estimate(ctx, t.Store, t.Router, o, rider, assigned, now); ok {
 			t.etaAt = now
 			s := int(d.Seconds())
 			out = append(out, Message{Type: "eta", ETA: &s})
@@ -155,23 +155,62 @@ func (t *Tracker) Next(ctx context.Context, now time.Time) (out []Message, done 
 	return out, false
 }
 
-func (t *Tracker) estimate(ctx context.Context, o model.Order, rider model.Actor, assigned bool, now time.Time) (time.Duration, bool) {
-	rest, ok, err := t.Store.Actor(ctx, o.RestaurantID)
-	if err != nil || !ok {
+// Estimate is the time left until the order is delivered.
+func Estimate(ctx context.Context, store model.Store, router routing.Router, o model.Order, now time.Time) (time.Duration, bool) {
+	rider, assigned, err := store.Actor(ctx, o.RiderID)
+	return estimate(ctx, store, router, o, rider, assigned && err == nil, now)
+}
+
+func estimate(ctx context.Context, store model.Store, router routing.Router, o model.Order, rider model.Actor, assigned bool, now time.Time) (time.Duration, bool) {
+	restaurant := func(id string) (routing.Point, bool) {
+		a, ok, err := store.Actor(ctx, id)
+		return routing.Point{Lat: a.Lat, Lng: a.Lng}, ok && err == nil
+	}
+	from, ok := restaurant(o.RestaurantID)
+	if !ok {
 		return 0, false
 	}
-	travel := func(a, b routing.Point) time.Duration {
-		d, err := t.Router.TravelTime(ctx, a, b)
-		if err != nil {
-			return routing.Fallback(a, b)
+	// path is the time to visit each point in turn.
+	path := func(points ...routing.Point) (total time.Duration) {
+		for i := 1; i < len(points); i++ {
+			d, err := router.TravelTime(ctx, points[i-1], points[i])
+			if err != nil {
+				d = routing.Fallback(points[i-1], points[i])
+			}
+			total += d
 		}
-		return d
+		return total
 	}
-	from := routing.Point{Lat: rest.Lat, Lng: rest.Lng}
 	to := routing.Point{Lat: o.Lat, Lng: o.Lng}
 	at := routing.Point{Lat: rider.Lat, Lng: rider.Lng}
+
+	// A batched rider collects everything first, then delivers in the
+	// order the orders were placed.
+	var pickups, drops []routing.Point
+	if assigned {
+		others, err := store.RiderOrders(ctx, o.RiderID)
+		if err != nil {
+			return 0, false
+		}
+		for _, x := range others {
+			if x.ID == o.ID {
+				continue
+			}
+			if x.Status != order.PickedUp {
+				p, ok := restaurant(x.RestaurantID)
+				if !ok {
+					return 0, false
+				}
+				pickups = append(pickups, p)
+			}
+			if x.PlacedAt.Before(o.PlacedAt) {
+				drops = append(drops, routing.Point{Lat: x.Lat, Lng: x.Lng})
+			}
+		}
+	}
 	if o.Status == order.PickedUp {
-		return travel(at, to), true
+		points := append(append([]routing.Point{at}, pickups...), drops...)
+		return path(append(points, to)...), true
 	}
 	prep := eta.DefaultPrep
 	if !o.AcceptedAt.IsZero() {
@@ -182,9 +221,11 @@ func (t *Tracker) estimate(ctx context.Context, o model.Order, rider model.Actor
 	}
 	switch {
 	case assigned:
-		return eta.Assigned(prep, travel(at, from), travel(from, to)), true
+		collect := append([]routing.Point{at, from}, pickups...)
+		deliver := append([]routing.Point{collect[len(collect)-1]}, drops...)
+		return eta.Assigned(prep, path(collect...), path(append(deliver, to)...)), true
 	case o.Status == order.Ready:
-		return eta.ReadyNoRider(riderWait, travel(from, to)), true
+		return eta.ReadyNoRider(riderWait, path(from, to)), true
 	}
-	return eta.Cooking(prep, travel(from, to)), true
+	return eta.Cooking(prep, path(from, to)), true
 }
