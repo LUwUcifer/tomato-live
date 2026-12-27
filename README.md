@@ -10,26 +10,107 @@ Redis and OSRM.
 - [docs/DECISIONS.md](docs/DECISIONS.md): choices made where the brief was silent
 - `/docs` on a running server: interactive API reference (`/openapi.json` for the spec)
 
-## Features
+Live API docs: https://tomatoluwucifer.duckdns.org/docs
 
-- JWT auth with customer, restaurant, rider and admin roles
-- Order state machine with cancellation windows and idempotent creation
-- Rider location pings in Redis GEO; riders silent for 60 s go offline
-- Queue-based dispatch with 30 s offers and no double assignment
-- Live tracking over WebSocket with a recalculated ETA
-- Signed, deduplicated payment webhooks
-- AI support answering from order data, and delay reasons for ops
-- Batching two orders, rush-hour assignment and rate limiting
+## Setup
 
-## Quick start
-
-Needs Go 1.24 or later. Data is kept in memory.
+Needs Go 1.24 or later. In memory, with test hooks on:
 
     WEBHOOK_SECRET=whsec_aiopen_r2_test make run
 
-Then, in another terminal:
+Then open http://localhost:8080/docs, or run the simulator in another terminal:
 
     go run ./cmd/simulator -orders 5 -riders 5
+
+With Docker Compose (Postgres, Redis, OSRM, HTTPS):
+
+    cp .env.example .env    # fill in the values
+    sudo make up
+
+Compose also needs a prepared city map in `data/osrm` and a domain. See
+[DEPLOY.md](DEPLOY.md) for both, and [SETUP.md](SETUP.md) for each variable.
+
+## .env.example
+
+```bash
+ADDR=:8080
+POSTGRES_PASSWORD=change-me
+DATABASE_URL=postgres://tomato:change-me@postgres:5432/tomato?sslmode=disable
+REDIS_ADDR=redis:6379
+OSRM_URL=http://osrm:5000
+JWT_SECRET=
+# Test secret required by the brief
+WEBHOOK_SECRET=whsec_aiopen_r2_test
+ANTHROPIC_API_KEY=
+ANTHROPIC_MODEL=
+# Creates the only admin at startup
+ADMIN_EMAIL=
+ADMIN_PASSWORD=
+# Space-separated browser origins allowed to open tracking sockets
+ALLOWED_ORIGINS=
+ENABLE_EVAL_HOOKS=false
+DOMAIN=example.duckdns.org
+# Must match the version that prepared the map
+OSRM_IMAGE=ghcr.io/project-osrm/osrm-backend:v6.0.0
+# S3 bucket for nightly backups
+BACKUP_BUCKET=
+# Optional rate limits (0 turns one off)
+# LIMIT_LOGIN_PER_MINUTE=10
+# LIMIT_ORDERS_PER_MINUTE=60
+# LIMIT_PINGS_PER_SECOND=2
+# LIMIT_SUPPORT_PER_MINUTE=5
+```
+
+Never commit `.env`.
+
+## Test logins
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Customer | TODO | TODO |
+| Restaurant | TODO | TODO |
+| Rider | TODO | TODO |
+| Admin | Set by `ADMIN_EMAIL` | Shared privately, not in this repo |
+
+Create an account (role `customer`, `restaurant` or `rider`; password of 8 to
+128 characters):
+
+    curl -s https://tomatoluwucifer.duckdns.org/api/auth/register \
+      -d '{"email":"customer@example.com","password":"CHOOSE_ONE","role":"customer"}'
+
+Sign in with `POST /api/auth/login` using the same email and password. Send the
+returned token as `Authorization: Bearer <token>`. Tokens last 24 h. A new
+restaurant must set its location and menu before it can take orders (see below).
+
+With `ENABLE_EVAL_HOOKS=true`, `POST /api/eval/actors` returns ready-made actors
+and tokens without logins.
+
+## Feature status
+
+"Checked" means an end-to-end check in `contract_test.py`, run against a local
+build with Postgres and Redis, without OSRM or an AI key. It is not a result
+from the live server.
+
+| Feature | Status |
+| --- | --- |
+| Order creation and idempotency | Built, checked |
+| Order status changes | Built, main path checked; cancellation windows not checked |
+| Signed, deduplicated payment webhook | Built, checked |
+| Rider location pings | Built, checked; 60 s offline handling not checked |
+| Offers, accept, late accept | Built, checked |
+| WebSocket tracking | Built, checked for snapshot, status and location; ETA not checked |
+| Eval test hooks, `/docs` | Built, checked |
+| JWT auth | Built; role checks partly checked, register and login not checked |
+| OSRM travel times | Built, not checked |
+| Batching and rush hour | Built, not checked end to end |
+| AI support and delay reasons | Built, not checked |
+| Rate limiting | Built, not checked |
+| Live traffic, restaurant listing, menu item removal, refunds | Not built |
+
+Run the checks (creates test data; needs test hooks on):
+
+    pip install websockets
+    python3 contract_test.py http://localhost:8080
 
 ## Order flow
 
@@ -127,3 +208,15 @@ Test results and how to run the store tests are in [SETUP.md](SETUP.md).
 - Travel times ignore live traffic.
 - The AI model's wording is not checked against the returned facts.
 - It runs on one server, so that server is a single point of failure.
+
+## AI usage log
+
+AI used to build the project (separate from the AI support feature, which calls
+the Anthropic API at run time):
+
+| Date | Tool | Used for | How it was checked |
+|:---:| --- | --- | --- |
+| 21-27 Dec 2026 | Claude + Codex | Design and code during development | User|
+| 26 Dec 2026 | Claude | Code review | User|
+| 27 Dec 2026 | Claude | Wrote `contract_test.py` | User check against live link |
+| 27 Dec 2026 | Claude | Drafted this README | User|
