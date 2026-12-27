@@ -79,6 +79,15 @@ func Times(ctx context.Context, r Router, trips []Trip) map[Trip]time.Duration {
 	return out
 }
 
+// snapMetres limits how far OSRM may move a point to reach a road. Without
+// it, a point outside the map snaps to the map's edge and gets a nonsense
+// time instead of the fallback.
+const snapMetres = "2000"
+
+func radiuses(n int) string {
+	return strings.TrimSuffix(strings.Repeat(snapMetres+";", n), ";")
+}
+
 // Table calls the table service. A pair with no road route gets the
 // fallback time.
 func (o OSRM) Table(ctx context.Context, from, to []Point) ([][]time.Duration, error) {
@@ -93,8 +102,8 @@ func (o OSRM) Table(ctx context.Context, from, to []Point) ([][]time.Duration, e
 			destinations = append(destinations, strconv.Itoa(i))
 		}
 	}
-	url := fmt.Sprintf("%s/table/v1/driving/%s?sources=%s&destinations=%s", o.BaseURL,
-		strings.Join(coords, ";"), strings.Join(sources, ";"), strings.Join(destinations, ";"))
+	url := fmt.Sprintf("%s/table/v1/driving/%s?sources=%s&destinations=%s&radiuses=%s", o.BaseURL,
+		strings.Join(coords, ";"), strings.Join(sources, ";"), strings.Join(destinations, ";"), radiuses(len(coords)))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

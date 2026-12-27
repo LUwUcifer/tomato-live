@@ -6,3 +6,9 @@ run:
 
 up:
 	docker compose up -d --build
+
+sim:
+	go run ./cmd/simulator
+
+load:
+	go run ./cmd/simulator -orders 300 -window 2m

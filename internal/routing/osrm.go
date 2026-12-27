@@ -18,8 +18,8 @@ type OSRM struct {
 func (o OSRM) TravelTime(ctx context.Context, a, b Point) (time.Duration, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("%s/route/v1/driving/%f,%f;%f,%f?overview=false",
-		o.BaseURL, a.Lng, a.Lat, b.Lng, b.Lat)
+	url := fmt.Sprintf("%s/route/v1/driving/%f,%f;%f,%f?overview=false&radiuses=%s",
+		o.BaseURL, a.Lng, a.Lat, b.Lng, b.Lat, radiuses(2))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return Fallback(a, b), nil

@@ -16,7 +16,7 @@ func TestTimesUsesOneTableRequest(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if !strings.HasPrefix(r.URL.Path, "/table/v1/driving/") ||
-			r.URL.RawQuery != "sources=0;1&destinations=2" {
+			r.URL.RawQuery != "sources=0;1&destinations=2&radiuses=2000;2000;2000" {
 			t.Error(r.URL.String())
 		}
 		_, _ = io.WriteString(w, `{"code":"Ok","durations":[[60],[null]]}`)

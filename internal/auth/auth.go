@@ -1,6 +1,4 @@
 // Package auth handles passwords, roles and JWTs.
-//
-// TODO: single-use WebSocket ticket, 30 s TTL.
 package auth
 
 import (

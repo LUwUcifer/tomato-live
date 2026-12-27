@@ -41,3 +41,7 @@
 - City for the OSRM map: not chosen.
 - Single-use ticket for browser WebSockets.
 - Search radii, traffic factor, fallback ETA, rate limits, 5-minute tolerances.
+
+## Delivery
+27. OSRM may move a point at most 2 km to reach a road. Beyond that the fallback is used. In a batched table, one such point makes the whole request use the fallback.
+28. The city map is a build input (`BBOX`, `PBF_URLS`), so choosing the city needs no code change.

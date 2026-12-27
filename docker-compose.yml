@@ -1,5 +1,10 @@
+# Without rotation, container logs grow until the disk is full.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "20m", max-file: "3"}
 services:
   app:
+    logging: *logging
     build: .
     env_file: .env
     depends_on:
@@ -8,6 +13,7 @@ services:
       osrm: {condition: service_started}
     restart: unless-stopped
   postgres:
+    logging: *logging
     image: postgres:17
     environment:
       POSTGRES_USER: tomato
@@ -21,16 +27,19 @@ services:
       retries: 10
     restart: unless-stopped
   redis:
+    logging: *logging
     image: redis:7
     command: redis-server --appendonly yes --maxmemory-policy noeviction
     volumes: [redisdata:/data]
     restart: unless-stopped
   osrm:
-    image: ${OSRM_IMAGE:?set OSRM_IMAGE to a pinned tag}
+    logging: *logging
+    image: ${OSRM_IMAGE:-ghcr.io/project-osrm/osrm-backend:v6.0.0}
     command: osrm-routed --algorithm mld /data/city.osrm
     volumes: [./data/osrm:/data:ro]
     restart: unless-stopped
   caddy:
+    logging: *logging
     image: caddy:2
     ports: ["80:80", "443:443"]
     environment:

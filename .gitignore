@@ -2,3 +2,4 @@
 /bin/
 data/
 *.osm.pbf
+.idea/

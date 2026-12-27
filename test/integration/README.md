@@ -1,3 +1,6 @@
-Integration tests to write, against real Postgres and Redis:
-dispatch races, late accepts, duplicate requests and webhooks,
-WebSocket access/reconnect/close, OSRM stopped, and test-hook contracts.
+Integration tests against real Postgres and Redis (dispatch races, late
+accepts, duplicates) are in `internal/pgstore`. They wipe the servers:
+
+    TEST_DATABASE_URL=postgres://... TEST_REDIS_ADDR=localhost:6379 go test ./internal/pgstore/
+
+For end-to-end load, use `cmd/simulator` and then `scripts/verify.sql`.
